@@ -3,6 +3,7 @@ import { BookOpen, Cable, ChevronRight, CircleHelp, LibraryBig, Monitor, PanelsT
 import { call, errorText, initialPreferences } from './api';
 import { Home } from './Home';
 import { Screen } from './Screen';
+import { Library } from './Library';
 import { Modal, Notice } from './ui';
 import type { Mode, Page, Preferences, Status } from './types';
 
@@ -110,6 +111,7 @@ export function App() {
         {message && <Notice>{message}</Notice>}
         {page === 'home' ? <Home preferences={preferences} status={status} scanning={scanning} search={() => void update(preferences.mode, true)} change={next => void change(next)} edit={() => setEditing(true)} openLibrary={() => navigate('library')} openSetup={() => setSetup(true)}/>
           : page === 'screen' ? <Screen mode={preferences.mode} connected={status.ssh} setup={() => setSetup(true)}/>
+          : page === 'library' ? <Library mode={preferences.mode} connected={status.usb || status.ssh} setup={() => setSetup(true)}/>
           : <div className="page-title"><div><h1>{title}</h1></div></div>}
       </main>
     </div>

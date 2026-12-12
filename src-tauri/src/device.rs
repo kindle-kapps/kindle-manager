@@ -60,6 +60,7 @@ pub trait DeviceTransport: Send + Sync {
     fn mkdir(&self, path: &str) -> Result<()>;
     fn rename(&self, from: &str, to: &str) -> Result<()>;
     fn remove_file(&self, path: &str) -> Result<()>;
+    fn remove_dir(&self, path: &str) -> Result<()>;
     fn read_into(&self, path: &str, out: &mut dyn Write, tick: &mut dyn FnMut(u64) -> Result<()>) -> Result<u64>;
     fn write_from(&self, path: &str, source: &mut dyn Read, size: u64, replace: bool, tick: &mut dyn FnMut(u64) -> Result<()>) -> Result<()>;
 
@@ -124,6 +125,7 @@ impl DeviceTransport for Local {
         Ok(fs::rename(self.path(from)?, to)?)
     }
     fn remove_file(&self, path: &str) -> Result<()> { Ok(fs::remove_file(self.path(path)?)?) }
+    fn remove_dir(&self, path: &str) -> Result<()> { Ok(fs::remove_dir(self.path(path)?)?) }
     fn read_into(&self, path: &str, out: &mut dyn Write, tick: &mut dyn FnMut(u64) -> Result<()>) -> Result<u64> {
         copy_stream(&mut fs::File::open(self.path(path)?)?, out, tick)
     }
@@ -384,6 +386,7 @@ impl DeviceTransport for Ssh {
         self.exec(&format!("p={}; test ! -e \"$p\" && test ! -L \"$p\" && mv {} \"$p\"", remote(to)?, remote(from)?), 100, 5).map(|_| ())
     }
     fn remove_file(&self, path: &str) -> Result<()> { self.exec(&format!("rm {}", remote(path)?), 100, 5).map(|_| ()) }
+    fn remove_dir(&self, path: &str) -> Result<()> { self.exec(&format!("rmdir {}", remote(path)?), 100, 5).map(|_| ()) }
     fn read_into(&self, path: &str, out: &mut dyn Write, tick: &mut dyn FnMut(u64) -> Result<()>) -> Result<u64> {
         self.receive(&format!("p={}; test ! -L \"$p\" && cat \"$p\"", remote(path)?), out, tick, 15)
     }

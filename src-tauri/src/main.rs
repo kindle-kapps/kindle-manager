@@ -1,6 +1,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod device;
+mod jobs;
+mod library;
 mod lua;
 mod screen;
 mod status;
@@ -60,6 +62,7 @@ struct App {
     usb: Mutex<Option<Usb>>,
     discovery: Mutex<()>,
     mutations: Mutex<()>,
+    jobs: Arc<jobs::Queue>,
 }
 
 impl App {
@@ -88,7 +91,7 @@ impl App {
         }
         let runtime = Arc::new(tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build()?);
         Ok(Self { data, sim, runtime, ssh: Mutex::new(None), usb: Mutex::new(None),
-            discovery: Mutex::new(()), mutations: Mutex::new(()) })
+            discovery: Mutex::new(()), mutations: Mutex::new(()), jobs: jobs::Queue::new() })
     }
 
     fn usb(&self) -> Option<Usb> { self.usb.lock().unwrap().clone().filter(|usb| usb.root.is_dir()) }
@@ -201,7 +204,9 @@ fn main() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![get_preferences, save_preferences, device_status, setup_key,
-            screen::live_frame, screen::save_frame, screen::refresh_eink])
+            screen::live_frame, screen::save_frame, screen::refresh_eink,
+            jobs::list_jobs, jobs::cancel_job, jobs::retry_job, library::list_library,
+            library::library_folder, library::move_item, library::remove_items, library::upload_files, library::book_cover])
         .run(tauri::generate_context!())
         .expect("No se pudo iniciar Kindle Manager");
 }
