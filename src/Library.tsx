@@ -101,8 +101,9 @@ export function Library({ mode, connected, setup }: { mode: Mode; connected: boo
       if (action.type === 'folder') await call('library_folder', { mode, folder, name });
       if (action.type === 'move') await call('move_item', { mode, path: action.item.path, folder: destination, newName: name });
       if (action.type === 'remove') {
-        const count = await call<number>('remove_items', { mode, paths: action.paths, backup, confirmed: true });
-        setMessage(count === 1 ? 'Elemento eliminado.' : count + ' elementos eliminados.');
+        await call('remove_items', { mode, paths: action.paths, backup, confirmed: true });
+        setTaskRefresh(value => value + 1);
+        setMessage('Borrado añadido a la cola. Puedes cancelarlo desde la lista de trabajos.');
       }
       setAction(undefined);
       changed();
@@ -157,7 +158,7 @@ export function Library({ mode, connected, setup }: { mode: Mode; connected: boo
         {action.type === 'move' && <div className="flow"><strong>Carpeta de destino</strong><div className="inline"><span>{destination === 'documents' ? 'Biblioteca' : folderName(destination)}</span>
           {destination !== 'documents' && <button className="secondary" type="button" onClick={() => setDestination(destination.split('/').slice(0, -1).join('/'))}>Subir nivel</button>}</div>
           <div className="folder-choices">{choices.map(item => <button className="secondary" type="button" key={item.path} onClick={() => setDestination(item.path)}><Folder size={15}/>{item.name}</button>)}</div></div>}
-        {action.type === 'remove' && <><p>Se eliminará del Kindle «{action.label}». Las carpetas incluyen todo su contenido.</p>
+        {action.type === 'remove' && <><p>Se eliminará del Kindle «{action.label}». Las carpetas incluyen todo su contenido. Si cancelas el trabajo, se conservarán los elementos pendientes de borrar.</p>
           <button type="button" className="secondary" disabled={busy} onClick={() => void chooseFolder().then(path => { if (path) setBackup(path); }).catch(cause => setModalError(errorText(cause)))}>{backup ? 'Cambiar carpeta de copia' : 'Hacer una copia en el PC primero'}</button>
           {backup && <small>Copia de seguridad seleccionada. Puedes elegir otra carpeta antes de borrar.</small>}</>}
         {modalError && <Notice error>{modalError}</Notice>}

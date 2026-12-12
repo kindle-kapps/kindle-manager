@@ -3,7 +3,12 @@ use base64::{engine::general_purpose::STANDARD, Engine};
 use flate2::read::GzDecoder;
 use image::{codecs::png::PngEncoder, ExtendedColorType, ImageEncoder};
 use serde::Serialize;
-use std::{hash::{DefaultHasher, Hash, Hasher}, io::Read, path::PathBuf, sync::OnceLock};
+use std::{
+    hash::{DefaultHasher, Hash, Hasher},
+    io::Read,
+    path::PathBuf,
+    sync::OnceLock,
+};
 
 const WIDTH: usize = 600;
 const HEIGHT: usize = 800;
@@ -12,18 +17,30 @@ const SIZE: usize = STRIDE * HEIGHT;
 const DEMO: &[u8] = include_bytes!("../fixtures/framebuffer.png");
 
 fn decode(bytes: &[u8]) -> Result<Vec<u8>> {
-    if bytes.len() != SIZE { return Err(fail("El framebuffer no tiene el tamaño previsto para el Kindle de 8.ª generación.")); }
+    if bytes.len() != SIZE {
+        return Err(fail(
+            "El framebuffer no tiene el tamaño previsto para el Kindle de 8.ª generación.",
+        ));
+    }
     let mut visible = Vec::with_capacity(WIDTH * HEIGHT);
-    for row in bytes.chunks_exact(STRIDE) { visible.extend_from_slice(&row[..WIDTH]); }
+    for row in bytes.chunks_exact(STRIDE) {
+        visible.extend_from_slice(&row[..WIDTH]);
+    }
     Ok(visible)
 }
 
 fn demo() -> &'static [u8] {
     static BYTES: OnceLock<Vec<u8>> = OnceLock::new();
     BYTES.get_or_init(|| {
-        let visible = image::load_from_memory(DEMO).expect("Imagen de simulación válida").to_luma8();
+        let visible = image::load_from_memory(DEMO)
+            .expect("Imagen de simulación válida")
+            .to_luma8();
         let mut bytes = vec![0; SIZE];
-        for (src, dst) in visible.as_raw().chunks_exact(WIDTH).zip(bytes.chunks_exact_mut(STRIDE)) {
+        for (src, dst) in visible
+            .as_raw()
+            .chunks_exact(WIDTH)
+            .zip(bytes.chunks_exact_mut(STRIDE))
+        {
             dst[..WIDTH].copy_from_slice(src);
         }
         bytes
@@ -31,7 +48,9 @@ fn demo() -> &'static [u8] {
 }
 
 fn pixels(app: &crate::App, mode: Mode) -> Result<Vec<u8>> {
-    if mode == Mode::Simulator { return decode(demo()); }
+    if mode == Mode::Simulator {
+        return decode(demo());
+    }
     let ssh = app.wifi()?;
     let script = r#"
         case "$(cat /proc/usid)" in ???0K9*|???0KA*|???0DU*) ;; *) exit 15;; esac
@@ -47,51 +66,102 @@ fn pixels(app: &crate::App, mode: Mode) -> Result<Vec<u8>> {
     let raw = ssh.exec(script, SIZE + 4096, 3).map_err(|_| fail("No se pudo capturar la pantalla en formato 600 × 800. Comprueba que KOReader sigue abierto."))?;
     if raw.starts_with(&[0x1f, 0x8b]) {
         let mut bytes = Vec::with_capacity(SIZE);
-        GzDecoder::new(raw.as_slice()).take((SIZE + 1) as u64).read_to_end(&mut bytes)?;
+        GzDecoder::new(raw.as_slice())
+            .take((SIZE + 1) as u64)
+            .read_to_end(&mut bytes)?;
         decode(&bytes)
-    } else { decode(&raw) }
+    } else {
+        decode(&raw)
+    }
 }
 
 fn png(visible: &[u8]) -> Result<Vec<u8>> {
     let mut output = Vec::new();
-    PngEncoder::new(&mut output).write_image(visible, WIDTH as u32, HEIGHT as u32, ExtendedColorType::L8)?;
+    PngEncoder::new(&mut output).write_image(
+        visible,
+        WIDTH as u32,
+        HEIGHT as u32,
+        ExtendedColorType::L8,
+    )?;
     Ok(output)
 }
 
 #[derive(Serialize)]
-pub struct Frame { hash: String, image: Option<String> }
+pub struct Frame {
+    hash: String,
+    image: Option<String>,
+}
 
 #[tauri::command]
-pub async fn live_frame(app: Shared<'_>, mode: Mode, previous: Option<String>) -> std::result::Result<Frame, String> {
+pub async fn live_frame(
+    app: Shared<'_>,
+    mode: Mode,
+    previous: Option<String>,
+) -> std::result::Result<Frame, String> {
     background(app, move |app| {
         let visible = pixels(&app, mode)?;
         let mut hasher = DefaultHasher::new();
         visible.hash(&mut hasher);
         let hash = format!("{:016x}", hasher.finish());
-        let image = if previous.as_deref() == Some(hash.as_str()) { None }
-            else { Some(format!("data:image/png;base64,{}", STANDARD.encode(png(&visible)?))) };
+        let image = if previous.as_deref() == Some(hash.as_str()) {
+            None
+        } else {
+            Some(format!(
+                "data:image/png;base64,{}",
+                STANDARD.encode(png(&visible)?)
+            ))
+        };
         Ok(Frame { hash, image })
-    }).await
+    })
+    .await
 }
 
 #[tauri::command]
-pub async fn save_frame(app: Shared<'_>, mode: Mode, destination: PathBuf) -> std::result::Result<(), String> {
+pub async fn save_frame(
+    app: Shared<'_>,
+    mode: Mode,
+    destination: PathBuf,
+    displayed: Option<String>,
+) -> std::result::Result<(), String> {
     background(app, move |app| {
-        if destination.extension().and_then(|s| s.to_str()).is_none_or(|s| !s.eq_ignore_ascii_case("png")) {
+        if destination
+            .extension()
+            .and_then(|s| s.to_str())
+            .is_none_or(|s| !s.eq_ignore_ascii_case("png"))
+        {
             return Err(fail("Selecciona un archivo PNG."));
         }
-        write_local(&destination, &png(&pixels(&app, mode)?)?, true)
-    }).await
+        let bytes = if let Some(frame) = displayed {
+            let encoded = frame
+                .strip_prefix("data:image/png;base64,")
+                .filter(|s| s.len() <= 800_000)
+                .ok_or_else(|| fail("La captura mostrada no es un PNG válido."))?;
+            let bytes = STANDARD.decode(encoded)?;
+            if !bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+                return Err(fail("La captura mostrada no es un PNG válido."));
+            }
+            bytes
+        } else {
+            png(&pixels(&app, mode)?)?
+        };
+        write_local(&destination, &bytes, true)
+    })
+    .await
 }
 
 #[tauri::command]
 pub async fn refresh_eink(app: Shared<'_>, mode: Mode) -> std::result::Result<(), String> {
     background(app, move |app| {
         if mode == Mode::Device {
-            app.wifi()?.exec("cd /mnt/us/koreader && LD_LIBRARY_PATH=libs ./fbink -q -s -f", 1024, 5)?;
+            app.wifi()?.exec(
+                "cd /mnt/us/koreader && LD_LIBRARY_PATH=libs ./fbink -q -s -f",
+                1024,
+                5,
+            )?;
         }
         Ok(())
-    }).await
+    })
+    .await
 }
 
 #[cfg(test)]

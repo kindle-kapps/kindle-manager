@@ -59,10 +59,10 @@ export function Screen({ mode, connected, setup }: { mode: Mode; connected: bool
         <div className="inline"><Monitor size={18}/><strong>600 × 800</strong><span className={'tag ' + (connected && !paused ? 'enabled' : '')}><i/>{!connected ? 'Sin señal' : paused ? 'En pausa' : 'En directo'}</span></div>
         <div className="inline">
           <button className="secondary" disabled={!connected || !!operation} onClick={() => void perform('Refresco completo solicitado.', async () => { await call('refresh_eink', { mode }); return true; })}><RefreshCw size={16}/>Refresco completo</button>
-          <button className="secondary" disabled={!connected || !!operation} onClick={() => void perform('Captura PNG guardada.', async () => {
+          <button className="secondary" disabled={!frame || !!operation} onClick={() => void perform('Captura PNG guardada.', async () => {
             const destination = await chooseSave('Pantalla Kindle.png', 'png');
             if (!destination) return false;
-            await call('save_frame', { mode, destination });
+            await call('save_frame', { mode, destination, displayed: frame });
             return true;
           })}><Camera size={16}/>Captura PNG</button>
           <button className="primary" disabled={!connected} onClick={() => setPaused(!paused)}>{paused ? <Play size={16}/> : <Pause size={16}/>} {paused ? 'Reanudar' : 'Pausar'}</button>

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { CircleCheck, CircleX, ListChecks, RotateCcw, X } from 'lucide-react';
 import { call, errorText } from './api';
 import type { Job, Mode } from './types';
@@ -7,15 +7,18 @@ import { Busy, Notice } from './ui';
 export function Jobs({ mode, refresh, finished }: { mode: Mode; refresh: number; finished?: () => void }) {
   const [jobs, setJobs] = useState<Job[]>([]);
   const [error, setError] = useState('');
+  const completed = useRef<{ mode: Mode; loaded: boolean; seen: Set<string> }>({ mode, loaded: false, seen: new Set() });
   useEffect(() => {
     let active = true;
-    let previous = new Map<string, Job['state']>();
+    if (completed.current.mode !== mode) completed.current = { mode, loaded: false, seen: new Set() };
     async function read() {
       try {
         const result = await call<Job[]>('list_jobs', { mode });
         if (!active) return;
-        if (result.some(job => job.state === 'done' && previous.has(job.id) && previous.get(job.id) !== 'done')) finished?.();
-        previous = new Map(result.map(job => [job.id, job.state]));
+        const done = result.filter(job => job.state !== 'queued' && job.state !== 'running').map(job => job.id);
+        const remembered = completed.current;
+        if (remembered.loaded && done.some(id => !remembered.seen.has(id))) finished?.();
+        completed.current = { mode, loaded: true, seen: new Set(done) };
         setJobs(result);
       } catch (cause) { if (active) setError(errorText(cause)); }
     }

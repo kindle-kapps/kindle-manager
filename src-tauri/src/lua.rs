@@ -6,24 +6,41 @@ use std::collections::BTreeMap;
 pub type Values = BTreeMap<String, Value>;
 
 pub fn state() -> Result<Lua> {
-    let lua = Lua::new_with(StdLib::NONE, LuaOptions::default()).map_err(|e| fail(e.to_string()))?;
-    lua.set_memory_limit(32 * 1024 * 1024).map_err(|e| fail(e.to_string()))?;
-    lua.set_hook(HookTriggers::new().every_nth_instruction(120_000), |_, _| {
-        Err::<VmState, _>(mlua::Error::RuntimeError("Se excedió el límite de instrucciones en el archivo Lua".into()))
-    }).map_err(|e| fail(e.to_string()))?;
+    let lua =
+        Lua::new_with(StdLib::NONE, LuaOptions::default()).map_err(|e| fail(e.to_string()))?;
+    lua.set_memory_limit(32 * 1024 * 1024)
+        .map_err(|e| fail(e.to_string()))?;
+    lua.set_hook(
+        HookTriggers::new().every_nth_instruction(120_000),
+        |_, _| {
+            Err::<VmState, _>(mlua::Error::RuntimeError(
+                "Se excedió el límite de instrucciones en el archivo Lua".into(),
+            ))
+        },
+    )
+    .map_err(|e| fail(e.to_string()))?;
     Ok(lua)
 }
 
 pub fn table(lua: &Lua, data: &[u8]) -> Result<Table> {
     let env = lua.create_table().map_err(|e| fail(e.to_string()))?;
-    lua.load(data).set_mode(ChunkMode::Text).set_environment(env).eval().map_err(|e| fail(format!("El archivo de KOReader no contiene una tabla Lua válida: {e}")))
+    lua.load(data)
+        .set_mode(ChunkMode::Text)
+        .set_environment(env)
+        .eval()
+        .map_err(|e| {
+            fail(format!(
+                "El archivo de KOReader no contiene una tabla Lua válida: {e}"
+            ))
+        })
 }
 
 pub fn eval(data: &[u8]) -> Result<Values> {
     let lua = state()?;
     let table = table(&lua, data)?;
     use mlua::LuaSerdeExt;
-    lua.from_value(mlua::Value::Table(table)).map_err(|e| fail(e.to_string()))
+    lua.from_value(mlua::Value::Table(table))
+        .map_err(|e| fail(e.to_string()))
 }
 
 pub fn literal(value: &Value) -> Result<String> {
@@ -32,8 +49,22 @@ pub fn literal(value: &Value) -> Result<String> {
         Value::Bool(v) => v.to_string(),
         Value::Number(v) => v.to_string(),
         Value::String(v) => string(v),
-        Value::Array(values) => format!("{{ {} }}", values.iter().map(literal).collect::<Result<Vec<_>>>()?.join(", ")),
-        Value::Object(values) => format!("{{ {} }}", values.iter().map(|(key, value)| Ok(format!("[{}] = {}", string(key), literal(value)?))).collect::<Result<Vec<_>>>()?.join(", ")),
+        Value::Array(values) => format!(
+            "{{ {} }}",
+            values
+                .iter()
+                .map(literal)
+                .collect::<Result<Vec<_>>>()?
+                .join(", ")
+        ),
+        Value::Object(values) => format!(
+            "{{ {} }}",
+            values
+                .iter()
+                .map(|(key, value)| Ok(format!("[{}] = {}", string(key), literal(value)?)))
+                .collect::<Result<Vec<_>>>()?
+                .join(", ")
+        ),
     })
 }
 
