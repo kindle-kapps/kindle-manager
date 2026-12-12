@@ -6,6 +6,7 @@ mod library;
 mod lua;
 mod manga;
 mod screen;
+mod settings;
 mod status;
 
 use base64::{engine::general_purpose::STANDARD, Engine};
@@ -208,7 +209,9 @@ fn main() {
             screen::live_frame, screen::save_frame, screen::refresh_eink,
             jobs::list_jobs, jobs::cancel_job, jobs::retry_job, library::list_library,
             library::library_folder, library::move_item, library::remove_items, library::upload_files, library::book_cover,
-            manga::manga_preview, manga::manga_convert])
+            manga::manga_preview, manga::manga_convert, settings::read_settings, settings::preview_settings,
+            settings::apply_settings, settings::setting_backups, settings::restore_settings,
+            settings::list_assets, settings::upload_asset, settings::toggle_patch])
         .run(tauri::generate_context!())
         .expect("No se pudo iniciar Kindle Manager");
 }

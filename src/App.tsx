@@ -5,6 +5,7 @@ import { Home } from './Home';
 import { Screen } from './Screen';
 import { Library } from './Library';
 import { Manga } from './Manga';
+import { Settings } from './Settings';
 import { Modal, Notice } from './ui';
 import type { Mode, Page, Preferences, Status } from './types';
 
@@ -114,6 +115,7 @@ export function App() {
           : page === 'screen' ? <Screen mode={preferences.mode} connected={status.ssh} setup={() => setSetup(true)}/>
           : page === 'library' ? <Library mode={preferences.mode} connected={status.usb || status.ssh} setup={() => setSetup(true)}/>
           : page === 'manga' ? <Manga mode={preferences.mode} connected={status.usb || status.ssh}/>
+          : page === 'settings' ? <Settings mode={preferences.mode} connected={status.usb || status.ssh} ssh={status.ssh} setup={() => setSetup(true)}/>
           : <div className="page-title"><div><h1>{title}</h1></div></div>}
       </main>
     </div>
