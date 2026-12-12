@@ -1,3 +1,5 @@
+use crate::jobs::{JobLabel, Progress};
+use crate::messages::{Code, Failure};
 use crate::{
     background,
     device::{file_name, quote, remote, DeviceTransport, Mode, Ssh},
@@ -113,7 +115,7 @@ fn settings(device: &dyn DeviceTransport) -> Result<Values> {
 
 fn normalize(changes: &Values) -> Result<()> {
     if changes.len() > 150 {
-        return Err(fail("Hay demasiados cambios en una sola operación."));
+        return Err(fail(Code::TooManySettingsChanges));
     }
     for (key, value) in changes {
         let valid = match key.as_str() {
@@ -162,7 +164,7 @@ fn normalize(changes: &Values) -> Result<()> {
             _ => false,
         };
         if !valid {
-            return Err(fail(format!("El valor de «{key}» no es válido.")));
+            return Err(Code::InvalidSettingValue.message().with("key", key.as_str()).into());
         }
     }
     Ok(())
@@ -191,7 +193,7 @@ fn diff(before: &Values, changes: &Values) -> Result<Vec<Change>> {
 }
 
 #[tauri::command]
-pub async fn read_settings(app: Shared<'_>, mode: Mode) -> std::result::Result<Values, String> {
+pub async fn read_settings(app: Shared<'_>, mode: Mode) -> std::result::Result<Values, Failure> {
     background(app, move |app| settings(app.transport(mode)?.as_ref())).await
 }
 
@@ -200,7 +202,7 @@ pub async fn preview_settings(
     app: Shared<'_>,
     mode: Mode,
     changes: Values,
-) -> std::result::Result<Vec<Change>, String> {
+) -> std::result::Result<Vec<Change>, Failure> {
     background(app, move |app| {
         diff(&settings(app.transport(mode)?.as_ref())?, &changes)
     })
@@ -288,7 +290,7 @@ end
         script.push_str(&format!("prepare('/mnt/us/{GESTURES}', function(t)\nt.gesture_reader = t.gesture_reader or {{}}\n{gestures}end)\n"));
     }
     script.push_str("for _, change in ipairs(changes) do\n  assert(os.rename(change.temp, change.target))\nend\n");
-    script.push_str(&format!("-- Copia de seguridad: {backup}\n"));
+    script.push_str(&format!("-- Backup: {backup}\n"));
     Ok((script, targets))
 }
 
@@ -394,7 +396,7 @@ cd /mnt/us/koreader
     let pin = app.data.join("kindle-host-key");
     let key = crate::device::key_path()?;
     while started.elapsed() < Duration::from_secs(75) {
-        let _ = work.update("Esperando a que KOReader vuelva a abrirse…".into(), 1, 2);
+        let _ = work.update(Progress::WaitingForReader, 1, 2);
         thread::sleep(Duration::from_secs(2));
         let live = app
             .wifi()
@@ -414,9 +416,9 @@ cd /mnt/us/koreader
             if let Some(result) = result {
                 if result != "0" {
                     return Err(fail(if result == "77" {
-                        "La operación terminó, pero KOReader no se pudo abrir. Ábrelo desde KUAL."
+                        Code::KoreaderReopenFailed
                     } else {
-                        "KOReader no pudo aplicar los cambios. Revisa las copias de seguridad de los ajustes."
+                        Code::KoreaderApplyFailed
                     }));
                 }
                 if live.exec("pidof luajit", 128, 2).is_ok() {
@@ -425,7 +427,7 @@ cd /mnt/us/koreader
             }
         }
     }
-    Err(fail("Se envió la operación al Kindle, pero no se pudo comprobar el resultado. Abre KOReader y reactiva SSH antes de revisar los ajustes."))
+    Err(fail(Code::SettingsResultUnverified))
 }
 
 fn backup_shell(target: &str, backup: &str) -> String {
@@ -504,18 +506,18 @@ pub async fn apply_settings(
     changes: Values,
     expected: Values,
     confirmed: bool,
-) -> std::result::Result<String, String> {
+) -> std::result::Result<String, Failure> {
     background(app, move |app| {
         if !confirmed {
-            return Err(fail("Confirma el cierre temporal de KOReader."));
+            return Err(fail(Code::KoreaderCloseConfirmationRequired));
         }
         normalize(&changes)?;
         let weak = Arc::downgrade(&app);
         app.jobs
-            .start(mode, "Guardar ajustes de KOReader".into(), move |work| {
+            .start(mode, JobLabel::SaveSettings, move |work| {
                 let app = weak
                     .upgrade()
-                    .ok_or_else(|| fail("La aplicación se cerró."))?;
+                    .ok_or_else(|| fail(Code::AppClosed))?;
                 let _guard = app.mutations.lock().unwrap();
                 let device = app.transport(mode)?;
                 let current = settings(device.as_ref())?;
@@ -524,9 +526,7 @@ pub async fn apply_settings(
                     .iter()
                     .any(|change| expected.get(&change.key) != Some(&change.before))
                 {
-                    return Err(fail(
-                        "Los ajustes cambiaron desde la vista previa. Vuelve a revisar el resumen.",
-                    ));
+                    return Err(fail(Code::SettingsPreviewStale));
                 }
                 if changes.is_empty() {
                     return Ok(());
@@ -568,7 +568,7 @@ pub struct Backup {
 pub async fn setting_backups(
     app: Shared<'_>,
     mode: Mode,
-) -> std::result::Result<Vec<Backup>, String> {
+) -> std::result::Result<Vec<Backup>, Failure> {
     background(app, move |app| {
         let device = app.transport(mode)?;
         let mut backups: std::collections::BTreeMap<String, Vec<String>> = Default::default();
@@ -596,18 +596,18 @@ pub async fn restore_settings(
     mode: Mode,
     id: String,
     confirmed: bool,
-) -> std::result::Result<String, String> {
+) -> std::result::Result<String, Failure> {
     background(app, move |app| {
         if !confirmed {
-            return Err(fail("Confirma la restauración de los ajustes."));
+            return Err(fail(Code::SettingsRestoreConfirmationRequired));
         }
         component(&id)?;
         let weak = Arc::downgrade(&app);
         app.jobs
-            .start(mode, "Restaurar ajustes de KOReader".into(), move |work| {
+            .start(mode, JobLabel::RestoreSettings, move |work| {
                 let app = weak
                     .upgrade()
-                    .ok_or_else(|| fail("La aplicación se cerró."))?;
+                    .ok_or_else(|| fail(Code::AppClosed))?;
                 let _guard = app.mutations.lock().unwrap();
                 let device = app.transport(mode)?;
                 let backup = stamp();
@@ -620,7 +620,7 @@ pub async fn restore_settings(
                     }
                 }
                 if files.is_empty() {
-                    return Err(fail("No se encontró la copia seleccionada."));
+                    return Err(fail(Code::SettingsBackupMissing));
                 }
                 if mode == Mode::Simulator {
                     for (target, _, data) in &files {
@@ -666,7 +666,7 @@ pub async fn list_assets(
     app: Shared<'_>,
     mode: Mode,
     patches: bool,
-) -> std::result::Result<Vec<Asset>, String> {
+) -> std::result::Result<Vec<Asset>, Failure> {
     background(app, move |app| {
         let folder = if patches {
             "koreader/patches"
@@ -708,29 +708,29 @@ pub async fn upload_asset(
     mode: Mode,
     paths: Vec<PathBuf>,
     patches: bool,
-) -> std::result::Result<String, String> {
+) -> std::result::Result<String, Failure> {
     background(app, move |app| {
         let weak = Arc::downgrade(&app);
-        app.jobs.start(mode, if patches { "Subir parches".into() } else { "Subir fuentes".into() }, move |work| {
-            let app = weak.upgrade().ok_or_else(|| fail("La aplicación se cerró."))?;
+        app.jobs.start(mode, if patches { JobLabel::UploadPatches } else { JobLabel::UploadFonts }, move |work| {
+            let app = weak.upgrade().ok_or_else(|| fail(Code::AppClosed))?;
             let device = app.transport(mode)?;
             let folder = if patches { "koreader/patches" } else { "koreader/fonts" };
             device.mkdir(folder)?;
             for (i, path) in paths.iter().enumerate() {
                 let name = component(path.file_name().and_then(|s| s.to_str()).unwrap_or(""))?;
-                work.update(name.into(), i as u64, paths.len() as u64)?;
+                work.update(Progress::File { name: name.into() }, i as u64, paths.len() as u64)?;
                 let meta = std::fs::symlink_metadata(path)?;
-                if crate::device::link(&meta) || !meta.is_file() || meta.len() > 64 * 1024 * 1024 { return Err(fail("Selecciona un archivo local de menos de 64 MB.")); }
+                if crate::device::link(&meta) || !meta.is_file() || meta.len() > 64 * 1024 * 1024 { return Err(fail(Code::AssetFileInvalid)); }
                 let mut bytes = std::fs::read(path)?;
                 if patches {
                     if ext(name) != "lua" || !name.split_once('-').is_some_and(|(priority, _)| priority.parse::<u8>().is_ok_and(|value| value <= 9)) {
-                        return Err(fail("El parche necesita un prefijo de prioridad, por ejemplo 2-nombre.lua."));
+                        return Err(fail(Code::PatchPriorityRequired));
                     }
                     bytes.retain(|byte| *byte != b'\r');
                     let lua = lua::state()?;
-                    lua.load(&bytes).set_mode(mlua::ChunkMode::Text).into_function().map_err(|e| fail(format!("El parche contiene un error de Lua: {e}")))?;
+                    lua.load(&bytes).set_mode(mlua::ChunkMode::Text).into_function().map_err(|e| Code::PatchLuaInvalid.message().with("detail", e.to_string()))?;
                 } else if !["ttf", "otf"].contains(&ext(name).as_str()) || !matches!(bytes.get(..4), Some(b"OTTO" | b"\0\x01\0\0" | b"true" | b"ttcf")) {
-                    return Err(fail("El archivo no es una fuente TTF u OTF válida."));
+                    return Err(fail(Code::FontFileInvalid));
                 }
                 device.write_from(&format!("{folder}/{name}"), &mut bytes.as_slice(), bytes.len() as u64, false, &mut |_| work.check())?;
             }
@@ -744,7 +744,7 @@ pub async fn toggle_patch(
     app: Shared<'_>,
     mode: Mode,
     name: String,
-) -> std::result::Result<(), String> {
+) -> std::result::Result<(), Failure> {
     background(app, move |app| {
         component(&name)?;
         let next = if let Some(enabled) = name.strip_suffix(".lua.disabled") {
@@ -752,7 +752,7 @@ pub async fn toggle_patch(
         } else if name.ends_with(".lua") {
             format!("{name}.disabled")
         } else {
-            return Err(fail("El nombre no corresponde a un parche de KOReader."));
+            return Err(fail(Code::PatchNameInvalid));
         };
         app.transport(mode)?.rename(
             &format!("koreader/patches/{name}"),

@@ -1,3 +1,4 @@
+use crate::messages::{Code, Failure};
 use crate::{device::Mode, fail, Result, Shared};
 use serde::Serialize;
 use std::sync::{
@@ -18,10 +19,45 @@ enum Status {
 }
 
 #[derive(Clone, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum JobLabel {
+    #[cfg(test)]
+    Simulator,
+    LibraryDeletion,
+    Upload { folder: String },
+    Manga { title: String },
+    SaveSettings,
+    RestoreSettings,
+    UploadPatches,
+    UploadFonts,
+    RestartKindle,
+    RestartReader,
+    RestoreZip,
+    Backup,
+    ExportNotes,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Progress {
+    File { name: String },
+    BackingUp { name: String },
+    Deleting { name: String },
+    Transferring { name: String, done: u64, total: u64 },
+    OptimizingPage { page: usize, total: usize },
+    CopyingManga { title: String },
+    WaitingForReader,
+    Validating { path: String },
+    Restoring { path: String },
+    Reading { name: String },
+}
+
+#[derive(Clone, Serialize)]
 pub struct Snapshot {
     id: String,
-    label: String,
-    detail: String,
+    label: JobLabel,
+    detail: Option<Progress>,
+    error: Option<Failure>,
     done: u64,
     total: u64,
     state: Status,
@@ -38,8 +74,9 @@ impl Work {
         Self {
             data: Mutex::new(Snapshot {
                 id: "test".into(),
-                label: "Simulador".into(),
-                detail: String::new(),
+                label: JobLabel::Simulator,
+                detail: None,
+                error: None,
                 done: 0,
                 total: 0,
                 state: Status::Running,
@@ -50,16 +87,16 @@ impl Work {
 
     pub fn check(&self) -> Result<()> {
         if self.cancelled.load(Ordering::Relaxed) {
-            Err(fail("Trabajo cancelado."))
+            Err(fail(Code::JobCancelled))
         } else {
             Ok(())
         }
     }
 
-    pub fn update(&self, detail: String, done: u64, total: u64) -> Result<()> {
+    pub fn update(&self, detail: Progress, done: u64, total: u64) -> Result<()> {
         self.check()?;
         let mut data = self.data.lock().unwrap();
-        data.detail = detail;
+        data.detail = Some(detail);
         data.done = done;
         data.total = total;
         Ok(())
@@ -93,19 +130,20 @@ impl Queue {
     pub fn start(
         self: &Arc<Self>,
         mode: Mode,
-        label: String,
+        label: JobLabel,
         task: impl Fn(&Work) -> Result<()> + Send + Sync + 'static,
     ) -> Result<String> {
         self.enqueue(mode, label, Arc::new(task))
     }
 
-    fn enqueue(self: &Arc<Self>, mode: Mode, label: String, task: Arc<Task>) -> Result<String> {
+    fn enqueue(self: &Arc<Self>, mode: Mode, label: JobLabel, task: Arc<Task>) -> Result<String> {
         let id = uuid::Uuid::new_v4().simple().to_string();
         let work = Arc::new(Work {
             data: Mutex::new(Snapshot {
                 id: id.clone(),
                 label,
-                detail: "En espera".into(),
+                detail: None,
+                error: None,
                 done: 0,
                 total: 0,
                 state: Status::Queued,
@@ -122,9 +160,7 @@ impl Queue {
             }) {
                 jobs.remove(index);
             } else {
-                return Err(fail(
-                    "Hay demasiados trabajos en la cola. Espera o cancela alguno.",
-                ));
+                return Err(fail(Code::JobQueueFull));
             }
         }
         jobs.push(Job {
@@ -142,21 +178,20 @@ impl Queue {
             if work.check().is_err() {
                 let mut data = work.data.lock().unwrap();
                 data.state = Status::Cancelled;
-                data.detail = "Trabajo cancelado".into();
                 return;
             }
             *active += 1;
             drop(active);
             work.data.lock().unwrap().state = Status::Running;
             let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| task(&work)))
-                .unwrap_or_else(|_| Err(fail("El trabajo se interrumpió inesperadamente.")));
+                .unwrap_or_else(|_| Err(fail(Code::JobInterrupted)));
             {
                 let mut data = work.data.lock().unwrap();
                 match result {
                     Ok(()) => {
                         data.state = Status::Done;
                         data.done = data.total;
-                        data.detail = "Terminado".into();
+                        data.detail = None;
                     }
                     Err(error) => {
                         data.state = if work.cancelled.load(Ordering::Relaxed) {
@@ -164,7 +199,8 @@ impl Queue {
                         } else {
                             Status::Failed
                         };
-                        data.detail = error.to_string();
+                        data.detail = None;
+                        data.error = Some(Failure::from_error(error));
                     }
                 }
             }
@@ -206,20 +242,20 @@ pub fn cancel_job(app: Shared<'_>, id: String) {
 }
 
 #[tauri::command]
-pub fn retry_job(app: Shared<'_>, id: String) -> std::result::Result<String, String> {
+pub fn retry_job(app: Shared<'_>, id: String) -> std::result::Result<String, Failure> {
     let (mode, label, task) = {
         let jobs = app.jobs.jobs.lock().unwrap();
         let job = jobs
             .iter()
             .find(|job| job.work.data.lock().unwrap().id == id)
-            .ok_or("El trabajo ya no está en la cola.")?;
+            .ok_or_else(|| Code::JobMissing.message())?;
         let data = job.work.data.lock().unwrap();
         if !matches!(data.state, Status::Failed | Status::Cancelled) {
-            return Err("Solo se pueden reintentar trabajos interrumpidos.".into());
+            return Err(Code::JobNotRetryable.message());
         }
         (job.mode, data.label.clone(), job.task.clone())
     };
     app.jobs
         .enqueue(mode, label, task)
-        .map_err(|error| error.to_string())
+        .map_err(Failure::from_error)
 }

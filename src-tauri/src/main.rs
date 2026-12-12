@@ -6,6 +6,7 @@ mod jobs;
 mod library;
 mod lua;
 mod manga;
+mod messages;
 mod screen;
 mod settings;
 mod status;
@@ -13,6 +14,7 @@ mod tools;
 
 use base64::{engine::general_purpose::STANDARD, Engine};
 use device::{DeviceTransport, Local, Mode, Ssh, Usb};
+use messages::{fail, Code, Failure};
 use serde::{Deserialize, Serialize};
 use std::{
     fs,
@@ -25,14 +27,10 @@ use tauri::{Manager, State};
 
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
-pub fn fail(text: impl Into<String>) -> Box<dyn std::error::Error + Send + Sync> {
-    std::io::Error::other(text.into()).into()
-}
-
 pub fn write_local(path: &Path, bytes: &[u8], replace: bool) -> Result<()> {
     let parent = path
         .parent()
-        .ok_or_else(|| fail("Ruta del PC no válida."))?;
+        .ok_or_else(|| fail(Code::InvalidLocalPath))?;
     let mut file = tempfile::NamedTempFile::new_in(parent)?;
     file.write_all(bytes)?;
     file.as_file().sync_all()?;
@@ -60,11 +58,21 @@ pub fn picture(data: &[u8], w: u32, h: u32) -> Result<String> {
     ))
 }
 
+#[derive(Clone, Copy, Default, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+enum Language {
+    #[default]
+    En,
+    Es,
+}
+
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(default)]
 struct Preferences {
     mode: Mode,
-    name: String,
+    name: Option<String>,
+    #[serde(default)]
+    language: Language,
     hide_serial: bool,
 }
 
@@ -72,7 +80,8 @@ impl Default for Preferences {
     fn default() -> Self {
         Self {
             mode: Mode::Device,
-            name: "Mi Kindle".into(),
+            name: None,
+            language: Language::default(),
             hide_serial: true,
         }
     }
@@ -97,9 +106,9 @@ impl App {
         });
         if sim.size(".km-sim-ready").is_err() {
             for folder in [
-                "documents/Cómics",
-                "documents/Notas",
-                "documents/Cuaderno de viaje.sdr",
+                "documents/Comics",
+                "documents/Notes",
+                "documents/Terra Nova.sdr",
                 "koreader/settings",
                 "koreader/patches",
                 "koreader/fonts",
@@ -112,29 +121,29 @@ impl App {
                 ("koreader/git-rev", "2025.10"),
                 ("JAILBROKEN.txt", "Demo WinterBreak"),
                 (
-                    "documents/Cuaderno de viaje.txt",
-                    "Cuaderno de viaje\n\nCuando llegamos al valle, el sol ya estaba bajo.",
+                    "documents/Terra Nova.txt",
+                    "Terra Nova\n\n47° 18′ N · 11° 23′ E",
                 ),
-                ("documents/Notas/Ideas.txt", "Una biblioteca portátil.\n"),
+                ("documents/Notes/Index.txt", "ISBN 978-0-00-000000-2\n"),
                 (
-                    "documents/._Cuaderno de viaje.txt",
-                    "Archivo auxiliar de ejemplo.",
+                    "documents/._Terra Nova.txt",
+                    "demo",
                 ),
                 (
-                    "documents/Cuaderno de viaje.sdr/metadata.txt.lua",
-                    r#"return { percent_finished = 0.64, doc_props = { title = "Cuaderno de viaje", authors = "Inés Vidal" }, annotations = {{ text = "el sol ya estaba bajo", note = "Primera visita al valle", page = 18 }} }"#,
+                    "documents/Terra Nova.sdr/metadata.txt.lua",
+                    r#"return { percent_finished = 0.64, doc_props = { title = "Terra Nova", authors = "Alex Vidal" }, annotations = {{ text = "47° 18′ N", note = "Checkpoint A", page = 18 }} }"#,
                 ),
                 (
                     "koreader/settings.reader.lua",
-                    r#"return { lastfile = "/mnt/us/documents/Cuaderno de viaje.txt", night_mode = false, page_turns_tap_zones = "left_right", full_refresh_count = 6, night_full_refresh_count = 3, screensaver_type = "cover", footer = { battery = true, time = true, percentage = true } }"#,
+                    r#"return { lastfile = "/mnt/us/documents/Terra Nova.txt", night_mode = false, page_turns_tap_zones = "left_right", full_refresh_count = 6, night_full_refresh_count = 3, screensaver_type = "cover", footer = { battery = true, time = true, percentage = true } }"#,
                 ),
                 (
                     "koreader/settings/gestures.lua",
                     r#"return { gesture_reader = { one_finger_swipe_right_edge_up = { increase_font = 1 } } }"#,
                 ),
                 (
-                    "koreader/patches/2-manga-sin-modo-oscuro.lua",
-                    "-- Parche de ejemplo del simulador.\n",
+                    "koreader/patches/2-manga-light-mode.lua",
+                    "-- Simulator sample patch.\n",
                 ),
             ] {
                 if sim.size(file).is_err() {
@@ -176,7 +185,7 @@ impl App {
             .as_ref()
             .filter(|ssh| ssh.connected())
             .cloned()
-            .ok_or_else(|| fail("Activa el servidor SSH en KOReader y pulsa «Buscar mi Kindle»."))
+            .ok_or_else(|| fail(Code::SshRequired))
     }
 
     fn transport(&self, mode: Mode) -> Result<Arc<dyn DeviceTransport>> {
@@ -189,7 +198,7 @@ impl App {
         if let Ok(ssh) = self.wifi() {
             return Ok(ssh);
         }
-        Err(fail("Conecta el Kindle por USB o activa el servidor SSH de KOReader. Para que aparezca por USB, sal de KOReader y vuelve a conectar el cable."))
+        Err(fail(Code::DeviceConnectionRequired))
     }
 
     fn discover(&self, scan: bool, address: Option<Ipv4Addr>) -> Result<()> {
@@ -204,7 +213,7 @@ impl App {
         let key = device::key_path()?;
         if !key.is_file() {
             if scan {
-                return Err(fail("Instala la clave SSH con el asistente de conexión. El USB ya se ha comprobado."));
+                return Err(fail(Code::SshKeyMissing));
             }
             return Ok(());
         }
@@ -224,7 +233,7 @@ impl App {
             *self.ssh.lock().unwrap() = Some(Arc::new(ssh));
         } else if scan {
             if self.usb().is_none() || address.is_some() {
-                return Err(fail("No se encontró el Kindle por wifi. Conecta el PC y el Kindle a la misma red y activa Ajustes → Red → SSH server en KOReader. Si el Kindle cambió de identidad SSH, vuelve a vincularlo por USB."));
+                return Err(fail(Code::WifiKindleNotFound));
             }
         }
         Ok(())
@@ -236,37 +245,47 @@ type Shared<'a> = State<'a, Arc<App>>;
 async fn background<T: Send + 'static>(
     app: Shared<'_>,
     operation: impl FnOnce(Arc<App>) -> Result<T> + Send + 'static,
-) -> std::result::Result<T, String> {
+) -> std::result::Result<T, Failure> {
     let app = app.inner().clone();
     tauri::async_runtime::spawn_blocking(move || operation(app))
         .await
-        .map_err(|e| format!("La operación se interrumpió: {e}"))?
-        .map_err(|error| error.to_string())
+        .map_err(|e| Code::OperationInterrupted.message().with("detail", e.to_string()))?
+        .map_err(Failure::from_error)
 }
 
 #[tauri::command]
-fn get_preferences(app: Shared<'_>) -> Preferences {
+fn get_preferences(app: Shared<'_>) -> Option<Preferences> {
     fs::read(app.data.join("preferencias.json"))
         .ok()
-        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-        .unwrap_or_default()
+        .and_then(|bytes| parse_preferences(&bytes))
+}
+
+/// Preferences saved before the language field existed come from Spanish-only builds:
+/// open them in Spanish and turn the old default name into the localized one.
+fn parse_preferences(bytes: &[u8]) -> Option<Preferences> {
+    let raw: serde_json::Value = serde_json::from_slice(bytes).ok()?;
+    let legacy = raw.get("language").is_none();
+    let mut preferences: Preferences = serde_json::from_value(raw).ok()?;
+    if legacy {
+        preferences.language = Language::Es;
+        if preferences.name.as_deref() == Some("Mi Kindle") {
+            preferences.name = None;
+        }
+    }
+    Some(preferences)
 }
 
 #[tauri::command]
 async fn save_preferences(
     app: Shared<'_>,
     mut preferences: Preferences,
-) -> std::result::Result<(), String> {
+) -> std::result::Result<(), Failure> {
     background(app, move |app| {
-        preferences.name = preferences
-            .name
-            .trim()
-            .chars()
-            .filter(|c| !c.is_control())
-            .take(50)
-            .collect();
-        if preferences.name.is_empty() {
-            return Err(fail("Escribe un nombre para tu Kindle."));
+        if let Some(name) = &mut preferences.name {
+            *name = name.trim().chars().filter(|c| !c.is_control()).take(50).collect();
+            if name.is_empty() {
+                return Err(fail(Code::KindleNameRequired));
+            }
         }
         write_local(
             &app.data.join("preferencias.json"),
@@ -283,7 +302,7 @@ async fn device_status(
     mode: Mode,
     scan: bool,
     address: Option<String>,
-) -> std::result::Result<status::Status, String> {
+) -> std::result::Result<status::Status, Failure> {
     background(app, move |app| {
         if mode == Mode::Simulator {
             return Ok(status::collect(None, None, Some(app.sim.as_ref()), true));
@@ -292,11 +311,9 @@ async fn device_status(
             .filter(|s| !s.trim().is_empty())
             .map(|s| s.trim().parse::<Ipv4Addr>())
             .transpose()
-            .map_err(|_| fail("Introduce una dirección IPv4 válida."))?;
+            .map_err(|_| fail(Code::Ipv4Invalid))?;
         if ip.is_some_and(|ip| !ip.is_private() && !ip.is_link_local()) {
-            return Err(fail(
-                "La dirección del Kindle debe pertenecer a la red local.",
-            ));
+            return Err(fail(Code::IpNotLocal));
         }
         if scan {
             app.discover(true, ip)?;
@@ -317,14 +334,14 @@ async fn device_status(
 }
 
 #[tauri::command]
-async fn setup_key(app: Shared<'_>, mode: Mode, relink: bool) -> std::result::Result<(), String> {
+async fn setup_key(app: Shared<'_>, mode: Mode, relink: bool) -> std::result::Result<(), Failure> {
     background(app, move |app| {
         if mode == Mode::Simulator {
             return Ok(());
         }
         let _guard = app.discovery.lock().unwrap();
         let usb = device::find_usb()
-            .ok_or_else(|| fail("Conecta el Kindle por USB después de salir de KOReader."))?;
+            .ok_or_else(|| fail(Code::UsbNotFound))?;
         device::install_key(&Local { root: usb.root }, &device::key_path()?)?;
         if let Some(serial) = usb.serial.as_deref() {
             write_local(&app.data.join("kindle-serial"), serial.as_bytes(), true)?;
@@ -385,5 +402,30 @@ fn main() {
             tools::reading_stats
         ])
         .run(tauri::generate_context!())
-        .expect("No se pudo iniciar Kindle Manager");
+        .expect("Could not start Kindle Manager");
+}
+
+#[cfg(test)]
+mod preference_tests {
+    use super::*;
+
+    #[test]
+    fn legacy_default_name_becomes_localized() {
+        let saved = r#"{"mode":"device","name":"Mi Kindle","hide_serial":true}"#;
+        assert!(parse_preferences(saved.as_bytes()).unwrap().name.is_none());
+        let current = r#"{"mode":"device","name":"Mi Kindle","language":"en","hide_serial":true}"#;
+        let preferences = parse_preferences(current.as_bytes()).unwrap();
+        assert!(matches!(preferences.language, Language::En));
+        assert_eq!(preferences.name.as_deref(), Some("Mi Kindle"));
+    }
+
+    #[test]
+    fn legacy_preferences_keep_existing_values_and_open_in_spanish() {
+        let saved = r#"{"mode":"simulator","name":"Travel Kindle","hide_serial":false}"#;
+        let preferences = parse_preferences(saved.as_bytes()).unwrap();
+        assert!(matches!(preferences.language, Language::Es));
+        assert!(preferences.mode == Mode::Simulator);
+        assert_eq!(preferences.name.as_deref(), Some("Travel Kindle"));
+        assert!(!preferences.hide_serial);
+    }
 }

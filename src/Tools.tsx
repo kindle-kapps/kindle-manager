@@ -1,35 +1,32 @@
+import { useT, toFailure, type Failure, type Key, type Message } from './i18n';
 import { useState } from 'react';
 import { Archive, BarChart3, BookMarked, Cable, Clock3, FileArchive, Flame, KeyRound, Power, RefreshCw, Shield, Wifi } from 'lucide-react';
-import { call, chooseFiles, chooseFolder, chooseSave, errorText } from './api';
+import { call, chooseFiles, chooseFolder, chooseSave } from './api';
 import { Jobs } from './Jobs';
 import type { Mode, ReadingStats, Status } from './types';
 import { Busy, Modal, Notice } from './ui';
 
 type Confirm = 'auto-on' | 'auto-off' | 'amazon-on' | 'amazon-off' | 'restart-reader' | 'restart-device' | 'restore';
 
-const confirmations: Record<Confirm, [string, string, string]> = {
-  'auto-on': ['Activar autoarranque', 'KOReader se abrirá automáticamente al iniciar el Kindle.', 'Activar'],
-  'auto-off': ['Desactivar autoarranque', 'Podrás abrir KOReader manualmente desde el lanzador del Kindle.', 'Desactivar'],
-  'amazon-on': ['Activar bloqueo de Amazon', 'Se volverá a usar el último bloque de servidores guardado por Kindle Manager. Si vuelves a aplicar el jailbreak, desactiva antes este bloqueo.', 'Activar bloqueo'],
-  'amazon-off': ['Quitar bloqueo de Amazon', 'Los servidores del bloque volverán a ser accesibles. Se guardará una copia de /etc/hosts y la lista bloqueada.', 'Quitar bloqueo'],
-  'restart-reader': ['Reiniciar KOReader', 'KOReader se cerrará temporalmente. Podrías perder la página actual si todavía no estaba guardada.', 'Reiniciar KOReader'],
-  'restart-device': ['Reiniciar el Kindle', 'La conexión se interrumpirá mientras el Kindle se reinicia. Comprueba después que SSH sigue activo.', 'Reiniciar Kindle'],
-  restore: ['Restaurar una copia ZIP', 'Los ajustes, metadatos de lectura y parches que coincidan se reemplazarán. Los parches se ejecutan dentro de KOReader: restaura solo copias tuyas o de confianza. Los archivos sustituidos se guardan en el PC. Necesita KOReader cerrado y el Kindle conectado por USB.', 'Restaurar copia'],
+const confirmations: Record<Confirm, [Key, Key, Key]> = {
+  'auto-on': ['enableAutostart', 'autostartOnHint', 'enable'],
+  'auto-off': ['disableAutostart', 'autostartOffHint', 'disable'],
+  'amazon-on': ['enableAmazonBlock', 'amazonBlockOnHint', 'enableBlock'],
+  'amazon-off': ['removeAmazonBlock', 'amazonBlockOffHint', 'removeBlock'],
+  'restart-reader': ['restartKOReader', 'restartKOReaderWarning', 'restartKOReader'],
+  'restart-device': ['restartTheKindle', 'restartKindleWarning', 'restartKindle'],
+  restore: ['restoreAZip', 'restoreZipWarning', 'restoreBackup'],
 };
 
-function duration(seconds: number) {
-  const minutes = Math.round(seconds / 60);
-  return minutes >= 60 ? Math.floor(minutes / 60) + ' h ' + minutes % 60 + ' min' : minutes + ' min';
-}
-
 export function Tools({ mode, status, setup, changed }: { mode: Mode; status: Status; setup: () => void; changed: () => void }) {
+  const t = useT();
   const [confirm, setConfirm] = useState<Confirm>();
   const [restoreFile, setRestoreFile] = useState('');
   const [stats, setStats] = useState<ReadingStats>();
   const [showStats, setShowStats] = useState(false);
-  const [event, setEvent] = useState('');
-  const [error, setError] = useState('');
-  const [message, setMessage] = useState('');
+  const [event, setEvent] = useState<Key>();
+  const [error, setError] = useState<Failure>();
+  const [message, setMessage] = useState<Message>();
   const [refresh, setRefresh] = useState(0);
   const [metric, setMetric] = useState<'pages' | 'seconds'>('pages');
   const [range, setRange] = useState(14);
@@ -39,23 +36,23 @@ export function Tools({ mode, status, setup, changed }: { mode: Mode; status: St
   const amazon = status.amazon_blocks ?? 0;
   const action = confirm ? confirmations[confirm] : undefined;
 
-  async function perform(label: string, operation: () => Promise<void>) {
-    setEvent(label); setError(''); setMessage('');
-    try { await operation(); } catch (cause) { setError(errorText(cause)); }
-    finally { setEvent(''); }
+  async function perform(label: Key, operation: () => Promise<void>) {
+    setEvent(label); setError(undefined); setMessage(undefined);
+    try { await operation(); } catch (cause) { setError(toFailure(cause)); }
+    finally { setEvent(undefined); }
   }
 
   function runConfirm() {
     if (!confirm) return;
     const choice = confirm;
-    void perform(action![2] + '…', async () => {
+    void perform(action![2], async () => {
       if (choice.startsWith('auto-')) {
         await call('set_autostart', { mode, enabled: choice === 'auto-on', confirmed: true });
-        setMessage('Autoarranque actualizado.');
+        setMessage('autostartUpdated');
         changed();
       } else if (choice.startsWith('amazon-')) {
         const count = await call<number>('set_amazon', { mode, enabled: choice === 'amazon-on', confirmed: true });
-        setMessage(count ? 'Bloqueo activado para ' + count + ' servidores.' : 'Bloqueo de Amazon desactivado.');
+        setMessage(count ? { plural: 'blockEnabledCount', count } : 'amazonBlockDisabled');
         changed();
       } else if (choice === 'restore') {
         await call('archive_koreader', { mode, file: restoreFile, restoring: true, confirmed: true });
@@ -69,9 +66,9 @@ export function Tools({ mode, status, setup, changed }: { mode: Mode; status: St
   }
 
   function backup() {
-    void perform('Seleccionando destino…', async () => {
+    void perform('selectingDestination', async () => {
       const date = new Intl.DateTimeFormat('sv-SE', { dateStyle: 'short' }).format(new Date());
-      const file = await chooseSave('Copia-KOReader-' + date + '.zip', 'zip');
+      const file = await chooseSave(t('backupFilenamePrefix') + date + '.zip', 'zip');
       if (!file) return;
       await call('archive_koreader', { mode, file, restoring: false, confirmed: false });
       setRefresh(previous => previous + 1);
@@ -79,17 +76,19 @@ export function Tools({ mode, status, setup, changed }: { mode: Mode; status: St
   }
 
   function restore() {
-    void perform('Seleccionando copia…', async () => {
-      const [file] = await chooseFiles(['zip']);
+    void perform('selectingBackup', async () => {
+      const [file] = await chooseFiles(['zip'], t('compatibleFiles'));
       if (file) { setRestoreFile(file); setConfirm('restore'); }
     });
   }
 
   function exportNotes() {
-    void perform('Seleccionando carpeta…', async () => {
+    void perform('selectingFolder', async () => {
       const destination = await chooseFolder();
       if (destination) {
-        await call('export_notes', { mode, destination });
+        await call('export_notes', { mode, destination, labels: {
+          page: t('notesExportPage'), note: t('notesExportNote'), book: t('notesExportBook'), prefix: t('notesExportDirectory'),
+        } });
         setRefresh(previous => previous + 1);
       }
     });
@@ -97,53 +96,64 @@ export function Tools({ mode, status, setup, changed }: { mode: Mode; status: St
 
   function loadStats() {
     setShowStats(true);
-    void perform('Leyendo estadísticas…', async () => setStats(await call<ReadingStats>('reading_stats', { mode })));
+    void perform('readingStats', async () => setStats(await call<ReadingStats>('reading_stats', { mode })));
   }
 
   const days = stats ? recentDays(stats, range) : [];
   const max = Math.max(1, ...days.map(day => day[metric]));
   return <>
-    <div className="page-title"><div><h1>Herramientas</h1><p>Haz copias, exporta tus lecturas y administra la conexión.</p></div></div>
-    {!confirm && error && <Notice error>{error}</Notice>}
-    {message && <Notice>{message}</Notice>}
-    {!connected && <Notice>Conecta el Kindle por USB o activa SSH por wifi para usar las herramientas del dispositivo.</Notice>}
+    <div className="page-title"><div><h1>{t('tools')}</h1><p>{t('toolsDescription')}</p></div></div>
+    {!confirm && error && <Notice error>{t.error(error)}</Notice>}
+    {message && <Notice>{t.text(message)}</Notice>}
+    {!connected && <Notice>{t('toolsConnectionHint')}</Notice>}
     <div className="subgrid tools-grid">
-      <section className="card card-body flow"><h2 className="inline"><Archive size={19}/>Copias de KOReader</h2><p>Ajustes, estadísticas, parches y datos de lectura de los libros.</p>
-        <div className="inline"><button className="primary" disabled={!connected || !!event} onClick={backup}><FileArchive size={16}/>Crear copia ZIP</button><button className="secondary" disabled={(!status.usb && !sim) || !!event} onClick={restore}><RefreshCw size={16}/>Restaurar ZIP</button></div>
-        {!sim && !status.usb && <small className="inline"><Cable size={15}/>Para restaurar, sal de KOReader y conecta el cable USB.</small>}
+      <section className="card card-body flow"><h2 className="inline"><Archive size={19}/>{t('koreaderBackups')}</h2><p>{t('backupContents')}</p>
+        <div className="inline"><button className="primary" disabled={!connected || !!event} onClick={backup}><FileArchive size={16}/>{t('createZip')}</button><button className="secondary" disabled={(!status.usb && !sim) || !!event} onClick={restore}><RefreshCw size={16}/>{t('restoreZip')}</button></div>
+        {!sim && !status.usb && <small className="inline"><Cable size={15}/>{t('restoreUsbHint')}</small>}
       </section>
-      <section className="card card-body flow"><h2 className="inline"><BookMarked size={19}/>Lecturas</h2><p>Guarda tus notas en Markdown y consulta tu actividad de lectura.</p>
-        <div className="inline"><button className="secondary" disabled={!connected || !!event} onClick={exportNotes}><BookMarked size={16}/>Exportar subrayados</button><button className="secondary" disabled={!connected || !!event} onClick={loadStats}><BarChart3 size={16}/>Ver estadísticas</button></div>
+      <section className="card card-body flow"><h2 className="inline"><BookMarked size={19}/>{t('readingTools')}</h2><p>{t('readingToolsDescription')}</p>
+        <div className="inline"><button className="secondary" disabled={!connected || !!event} onClick={exportNotes}><BookMarked size={16}/>{t('exportHighlights')}</button><button className="secondary" disabled={!connected || !!event} onClick={loadStats}><BarChart3 size={16}/>{t('viewStats')}</button></div>
       </section>
-      <section className="card card-body flow"><h2 className="inline"><Shield size={19}/>Sistema</h2>
-        <div className="asset-row"><div><strong>Autoarranque de KOReader</strong><small>{status.autostart == null ? 'Estado por confirmar con SSH' : status.autostart ? 'Activado' : 'Desactivado'}</small></div>
-          <button className="secondary" disabled={!wifi || !!event} onClick={() => setConfirm(status.autostart ? 'auto-off' : 'auto-on')}>{status.autostart ? 'Desactivar' : 'Activar'}</button></div>
-        <div className="asset-row"><div><strong>Bloqueo de Amazon</strong><small>{status.amazon_blocks == null ? 'Estado por confirmar con SSH' : amazon ? amazon + ' servidores bloqueados' : 'Desactivado'}</small></div>
-          <button className="secondary" disabled={!wifi || !!event} onClick={() => setConfirm(amazon ? 'amazon-off' : 'amazon-on')}>{amazon ? 'Quitar bloqueo' : 'Activar bloqueo'}</button></div>
-        <p>Antes de volver a aplicar el jailbreak, quita el bloqueo de Amazon.</p>
+      <section className="card card-body flow"><h2 className="inline"><Shield size={19}/>{t('system')}</h2>
+        <div className="asset-row"><div><strong>{t('koreaderAutostart')}</strong><small>{status.autostart == null ? t('verifyWithSsh') : status.autostart ? t('enabled') : t('disabled')}</small></div>
+          <button className="secondary" disabled={!wifi || !!event} onClick={() => setConfirm(status.autostart ? 'auto-off' : 'auto-on')}>{status.autostart ? t('disable') : t('enable')}</button></div>
+        <div className="asset-row"><div><strong>{t('amazonBlock')}</strong><small>{status.amazon_blocks == null ? t('verifyWithSsh') : amazon ? t.plural('blockedServerCount', amazon) : t('disabled')}</small></div>
+          <button className="secondary" disabled={!wifi || !!event} onClick={() => setConfirm(amazon ? 'amazon-off' : 'amazon-on')}>{amazon ? t('removeBlock') : t('enableBlock')}</button></div>
+        <p>{t('unblockBeforeJailbreak')}</p>
       </section>
-      <section className="card card-body flow"><h2 className="inline"><Wifi size={19}/>Conexión y reinicio</h2><p>Genera o instala la clave pública por USB mediante el asistente.</p>
-        <div className="inline"><button className="secondary" onClick={setup}><KeyRound size={16}/>Gestionar clave SSH</button><button className="secondary" disabled={!wifi || !!event} onClick={() => setConfirm('restart-reader')}><RefreshCw size={16}/>Reiniciar KOReader</button><button className="secondary" disabled={!wifi || !!event} onClick={() => setConfirm('restart-device')}><Power size={16}/>Reiniciar Kindle</button></div>
+      <section className="card card-body flow"><h2 className="inline"><Wifi size={19}/>{t('connectionAndRestart')}</h2><p>{t('publicKeyHint')}</p>
+        <div className="inline"><button className="secondary" onClick={setup}><KeyRound size={16}/>{t('manageSshKey')}</button><button className="secondary" disabled={!wifi || !!event} onClick={() => setConfirm('restart-reader')}><RefreshCw size={16}/>{t('restartKOReader')}</button><button className="secondary" disabled={!wifi || !!event} onClick={() => setConfirm('restart-device')}><Power size={16}/>{t('restartKindle')}</button></div>
       </section>
     </div>
-    {event && !confirm && <div className="tools-activity"><Busy label={event}/></div>}
+    {event && !confirm && <div className="tools-activity"><Busy label={t(event)}/></div>}
     {showStats && <section className="card card-body stats">
-      <div className="page-title"><div><h2>Estadísticas de lectura</h2></div><div className="inline">
-        <select aria-label="Periodo" value={range} onChange={event => setRange(Number(event.target.value))}><option value={7}>7 días</option><option value={14}>14 días</option><option value={30}>30 días</option></select>
-        <select aria-label="Métrica" value={metric} onChange={event => setMetric(event.target.value as 'pages' | 'seconds')}><option value="pages">Páginas</option><option value="seconds">Tiempo</option></select></div></div>
+      <div className="page-title"><div><h2>{t('readingStatistics')}</h2></div><div className="inline">
+        <select aria-label={t('period')} value={range} onChange={event => setRange(Number(event.target.value))}><option value={7}>{t.plural('dayCount', 7)}</option><option value={14}>{t.plural('dayCount', 14)}</option><option value={30}>{t.plural('dayCount', 30)}</option></select>
+        <select aria-label={t('metric')} value={metric} onChange={event => setMetric(event.target.value as 'pages' | 'seconds')}><option value="pages">{t('pages')}</option><option value="seconds">{t('time')}</option></select></div></div>
       {stats && <>
-        <div className="streaks"><span className="inline"><Flame size={18}/><strong>{stats.streak}</strong> días de racha</span><span className="inline"><Clock3 size={17}/><strong>{stats.longest}</strong> días de récord</span></div>
-        <div className="chart" role="group" aria-label="Actividad por día">
-          {days.map((day, i) => <div className="bar-col" key={day.date} title={day.date + ' · ' + day.pages + ' páginas · ' + duration(day.seconds)}><div className="bar-track"><div style={{ height: Math.max(day[metric] > 0 ? 2 : 0, day[metric] * 100 / max) + '%' }}/></div>{(range < 15 || i % 4 === 0 || i === days.length - 1) && <small>{day.date.slice(8)}</small>}<span className="sr-only">{day.date}, {day.pages} páginas, {duration(day.seconds)}</span></div>)}
+        <div className="streaks"><span className="inline"><Flame size={18}/><strong>{t.number(stats.streak)}</strong> {t.plural('streak', stats.streak)}</span><span className="inline"><Clock3 size={17}/><strong>{t.number(stats.longest)}</strong> {t.plural('longestStreak', stats.longest)}</span></div>
+        <div className="chart" role="group" aria-label={t('activityByDay')}>
+          {days.map((day, i) => {
+            const date = new Date(day.date + 'T12:00:00');
+            const details = {
+              date: t.date(date, { dateStyle: 'short' }), pages: t.plural('pageCount', day.pages),
+              duration: t.duration(Math.round(day.seconds / 60) * 60),
+            };
+            return <div className="bar-col" key={day.date} title={t('dailyActivity', details)}>
+              <div className="bar-track"><div style={{ height: Math.max(day[metric] > 0 ? 2 : 0, day[metric] * 100 / max) + '%' }}/></div>
+              {(range < 15 || i % 4 === 0 || i === days.length - 1) && <small>{t.date(date, { day: '2-digit' })}</small>}
+              <span className="sr-only">{t('dailyActivitySpoken', details)}</span>
+            </div>;
+          })}
         </div>
-        <h3>Tiempo por libro</h3>
-        {stats.books.length ? stats.books.map((book, index) => <div className="asset-row" key={index}><span>{book.title}</span><strong>{duration(book.seconds)}</strong></div>) : <p>Aún no hay tiempo de lectura registrado.</p>}
+        <h3>{t('timeByBook')}</h3>
+        {stats.books.length ? stats.books.map((book, index) => <div className="asset-row" key={index}><span>{book.title ?? t('untitledBook')}</span><strong>{t.duration(Math.round(book.seconds / 60) * 60)}</strong></div>) : <p>{t('noRecordedReading')}</p>}
       </>}
     </section>}
     <Jobs mode={mode} refresh={refresh} finished={changed}/>
-    {action && <Modal title={action[0]} close={() => { if (!event) { setConfirm(undefined); setError(''); } }}>
-      <p>{action[1]}</p>{error && <Notice error>{error}</Notice>}
-      <div className="actions"><button className="secondary" disabled={!!event} onClick={() => { setConfirm(undefined); setError(''); }}>Cancelar</button><button className="primary" disabled={!!event} onClick={runConfirm}>{event || action[2]}</button></div>
+    {action && <Modal title={t(action[0])} close={() => { if (!event) { setConfirm(undefined); setError(undefined); } }}>
+      <p>{t(action[1])}</p>{error && <Notice error>{t.error(error)}</Notice>}
+      <div className="actions"><button className="secondary" disabled={!!event} onClick={() => { setConfirm(undefined); setError(undefined); }}>{t('cancel')}</button><button className="primary" disabled={!!event} onClick={runConfirm}>{event ? t(event) + '…' : t(action[2])}</button></div>
     </Modal>}
   </>;
 }

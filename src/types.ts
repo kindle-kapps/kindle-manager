@@ -1,9 +1,13 @@
+import type { Failure } from './i18n';
+
+export type Language = 'en' | 'es';
 export type Mode = 'device' | 'simulator';
 export type Page = 'home' | 'screen' | 'library' | 'manga' | 'settings' | 'tools';
 
 export interface Preferences {
   mode: Mode;
-  name: string;
+  name: string | null;
+  language: Language;
   hide_serial: boolean;
 }
 
@@ -31,8 +35,8 @@ export interface Status {
   free?: number;
   wifi?: string;
   ip?: string;
-  uptime?: string;
-  temperature?: string;
+  uptime?: number;
+  temperature?: number;
   reading?: Reading;
 }
 
@@ -46,10 +50,25 @@ export interface Entry {
   format: string;
 }
 
+export type JobLabel =
+  | { kind: 'library_deletion' | 'save_settings' | 'restore_settings' | 'upload_patches' | 'upload_fonts' }
+  | { kind: 'restart_kindle' | 'restart_reader' | 'restore_zip' | 'backup' | 'export_notes' }
+  | { kind: 'upload'; folder: string }
+  | { kind: 'manga'; title: string };
+
+export type JobProgress =
+  | { kind: 'file' | 'backing_up' | 'deleting' | 'reading'; name: string }
+  | { kind: 'transferring'; name: string; done: number; total: number }
+  | { kind: 'optimizing_page'; page: number; total: number }
+  | { kind: 'copying_manga'; title: string }
+  | { kind: 'waiting_for_reader' }
+  | { kind: 'validating' | 'restoring'; path: string };
+
 export interface Job {
   id: string;
-  label: string;
-  detail: string;
+  label: JobLabel;
+  detail: JobProgress | null;
+  error: Failure | null;
   done: number;
   total: number;
   state: 'queued' | 'running' | 'done' | 'failed' | 'cancelled';
@@ -70,7 +89,7 @@ export type Values = Record<string, SettingValue>;
 export interface Change { key: string; before: SettingValue; after: SettingValue }
 export interface ReadingStats {
   days: { date: string; pages: number; seconds: number }[];
-  books: { title: string; seconds: number }[];
+  books: { title: string | null; seconds: number }[];
   streak: number;
   longest: number;
 }

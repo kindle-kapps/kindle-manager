@@ -1,58 +1,64 @@
 # Kindle Manager
 
-Aplicación de escritorio en español para Windows 11 de 64 bits. Gestiona un Kindle con KOReader por USB o por wifi. La captura en vivo está preparada para el Kindle Basic de 8.ª generación, incluido el código de serie `0K9`.
+English · [Español](README.es.md)
 
-## Abrir y empezar
+Desktop app for 64-bit Windows 11 that manages a Kindle running KOReader over USB or Wi-Fi. Live screen capture supports the 8th-generation Kindle Basic, including serial code `0K9`.
 
-1. Abre [Kindle Manager.exe](release/Kindle%20Manager.exe) con doble clic. Puedes usarlo directamente desde la carpeta donde lo guardes.
-2. Para explorar la aplicación sin conectar el lector, elige **Simulador** en el selector de modo de la barra lateral.
-3. Para vincular el Kindle, elige **Dispositivo** y abre **Asistente de conexión**.
-4. Sal de KOReader desde su propio menú y conecta un cable USB de datos. Pulsa **Instalar clave por USB**. Kindle Manager utiliza la clave ed25519 existente de tu perfil de Windows o crea una nueva y copia la parte pública al Kindle.
-5. Desconecta el cable, abre KOReader y activa **Ajustes → Red → SSH server**. Comprueba que el PC y el Kindle estén en la misma red wifi y pulsa **Probar conexión**.
-6. La app recuerda la IP y comprueba la identidad SSH del Kindle en conexiones posteriores. Si la identidad cambia después de reinstalar KOReader, vuelve a vincularlo desde el asistente con el cable USB conectado.
+## Get started
 
-La aplicación usa el entorno de ejecución WebView2 de Windows. Para abrir CBR hace falta UnRAR o WinRAR. [Requisitos de Tauri para Windows](https://v2.tauri.app/start/prerequisites/).
+1. Download `Kindle-Manager-<version>.exe` from [Releases](https://github.com/u0f/kindle-manager/releases/latest) and double-click it. No installer needed. The executable is not signed, so Windows SmartScreen may warn you: choose **More info → Run anyway**.
+2. To explore the app without connecting a Kindle, choose **Simulator** in the sidebar's mode selector.
+3. To pair a Kindle, choose **Device** and open **Connection setup**.
+4. Exit KOReader using its own menu and connect a USB data cable. Select **Install key via USB**. Kindle Manager uses the existing ed25519 key in your Windows profile or creates one and copies the public key to the Kindle.
+5. Unplug the cable, open KOReader, and enable **Settings → Network → SSH server**. Make sure the PC and Kindle are on the same Wi-Fi network and select **Test connection**.
+6. The app remembers the IP address and checks the Kindle's SSH identity on later connections. If the identity changes after reinstalling KOReader, connect the USB cable and pair it again in connection setup.
 
-## Probar cada fase
+Choose **English** or **Español** in the sidebar language selector. The app starts in English by default and uses Spanish on first run if the browser or WebView language starts with `es`.
 
-| Fase | Qué puedes probar |
+The app uses the Windows WebView2 runtime. Opening CBR files requires UnRAR or WinRAR. [Tauri prerequisites for Windows](https://v2.tauri.app/start/prerequisites/).
+
+## Try each feature
+
+| Phase | What to try |
 | --- | --- |
-| 1 · Dispositivo | Abre **Mi Kindle** en el simulador, cambia el nombre y muestra u oculta la serie. Para hardware, conecta el USB con KOReader cerrado o activa SSH y pulsa **Buscar mi Kindle**. El panel consulta el estado cada diez segundos. |
-| 2 · Pantalla | En **Pantalla en vivo**, ajusta la escala, pausa, reanuda y guarda un PNG. La captura del 0K9 usa escala de grises, 600 × 800 píxeles y 608 bytes por fila. Solicita una captura cada 550 ms si el Kindle y la red responden a tiempo. |
-| 3 · Biblioteca | Abre la estantería y entra en una sección desde la vista previa de su carpeta. Pulsa una portada para ver su ficha, mover el libro o renombrarlo. Añade un archivo o arrástralo desde el Explorador de Windows. **Limpieza** agrupa los archivos auxiliares de macOS e informes de Amazon. |
-| 4 · Manga | Selecciona un CBZ o una carpeta de imágenes, activa la división de páginas dobles y pulsa **Vista previa**. Guarda un CBZ en el PC o conviértelo y envíalo a la biblioteca. La cola procesa varios tomos en paralelo. |
-| 5 · Ajustes | Modifica una opción de lectura, revisa el resumen y guarda. Abre **Copias** para restaurar los valores anteriores. En el Kindle real, guardar ajustes reinicia KOReader. Reactiva su servidor SSH si queda apagado al abrir de nuevo. |
-| 6 · Herramientas | En el simulador, crea y restaura un ZIP, exporta los subrayados de muestra y abre los gráficos de lectura. Para restaurar un ZIP en el Kindle real, cierra KOReader y usa USB. Para cambiar el bloqueo de Amazon, el Kindle debe estar conectado por SSH. |
-| 7 · Ejecutable | Abre `Kindle Manager.exe` en la carpeta `release` y recorre las secciones con **Simulador** activo. |
+| 1 · Device | Open **My Kindle** in simulator mode, change its name, and show or hide its serial number. On hardware, connect USB with KOReader closed, or enable SSH and select **Find my Kindle**. The dashboard checks status every ten seconds. |
+| 2 · Screen | In **Live screen**, adjust the scale, pause, resume, and save a PNG. Capture on the 0K9 uses grayscale, 600 × 800 pixels, and 608 bytes per row. The app requests a frame every 550 ms when the Kindle and the network respond in time. |
+| 3 · Library | Open the library and enter a section from its folder preview. Select a cover to view its details, move the book, or rename it. Add a file or drag it in from Windows Explorer. **Cleanup** collects macOS auxiliary files and Amazon error reports. |
+| 4 · Manga | Select a CBZ or an image folder, turn on double-page splitting, and select **Preview**. Save a CBZ on your PC or convert it and send it to the library. The queue processes multiple volumes in parallel. |
+| 5 · Settings | In **KOReader settings**, change a reading option, review the summary, and save. Open **Backups** to restore earlier values. On a real Kindle, saving settings restarts KOReader. If SSH is off when it reopens, enable it again. |
+| 6 · Tools | In the simulator, create and restore a ZIP, export sample highlights, and open the reading charts. To restore a ZIP on a real Kindle, close KOReader and use USB. To change the Amazon block, connect to the Kindle over SSH. |
+| 7 · Executable | Open the downloaded `.exe` and browse the sections with **Simulator** selected. |
 
-El simulador guarda sus propios datos en el perfil local de la aplicación. Incluye una lectura con notas, ajustes Lua, archivos de ejemplo, estadísticas y un framebuffer de muestra. Las acciones realizadas en el simulador operan sobre esos datos.
+The simulator stores its data in the app's local profile. It includes a book with notes, Lua settings, sample files, statistics, and a sample framebuffer. Simulator actions work on that data.
 
-## Hardware y formatos
+## Hardware and formats
 
-- **USB.** Windows identifica el volumen FAT32 Kindle asociado al dispositivo USB de Amazon. Con KOReader abierto, sal de la aplicación y reconecta el cable para que aparezca el volumen.
-- **Wifi.** Se usa SSH como `root` en el puerto 2222 con autenticación por clave. La búsqueda prueba la IP guardada y, cuando se solicita una búsqueda, busca ese puerto en la red privada /24 del PC. El cliente abre canales SSH para leer o transferir archivos sin depender de un servidor SFTP.
-- **Biblioteca.** Cada carpeta se presenta como una sección de la estantería con una vista previa de hasta cuatro elementos. La búsqueda filtra la sección actual. Las portadas pueden venir de KOReader, de la primera página válida de un CBZ o de la portada incluida en un EPUB o MOBI/AZW3 sin DRM. Los libros sin imagen tienen una cubierta con su título. Los archivos KFX y AZW de la tienda aparecen protegidos. [Metadatos de portada en EPUB](https://kb.daisy.org/publishing/docs/epub/cover), [metadatos MOBI](https://github.com/kovidgoyal/calibre/blob/master/format_docs/pdb/mobi.txt).
-- **Manga.** Los MOBI deben proceder de KCC y estar sin protección. Las páginas se ordenan de forma natural, se ajustan a 600 × 800 sin deformar y se guardan como JPEG de calidad 88 dentro de un CBZ sin compresión. Las dobles se dividen de derecha a izquierda. El envío crea también los ajustes del tomo en su carpeta `.sdr`.
-- **Copias.** Un ZIP incluye los ajustes de KOReader, estadísticas, parches y datos de lectura de la biblioteca. Las credenciales y los archivos protegidos quedan fuera. El ZIP registra los archivos guardados en el Kindle. Cierra KOReader y usa USB si necesitas copiar los últimos cambios que aún estaban en memoria.
-- **Bloqueo de Amazon.** Al quitar un bloqueo existente, la app guarda el bloque para poder volver a activarlo. Si se retiró por otro medio y la app nunca pudo guardarlo, se necesita recuperar la lista original desde el Kindle antes de reactivarla.
+- **USB.** Windows identifies the Kindle FAT32 volume associated with the Amazon USB device. If KOReader is open, exit it and reconnect the cable to make the volume appear.
+- **Wi-Fi.** The app connects over SSH as `root` on port 2222 using key authentication. It tries the saved IP address and, when you request a search, looks for that port on the PC's private /24 network. The client opens SSH channels to read or transfer files independently of SFTP.
+- **Library.** Each folder appears as a library section with a preview of up to four items. Search filters the current section. Covers can come from KOReader, the first valid page of a CBZ, or the embedded cover in a DRM-free EPUB or MOBI/AZW3. Books without an image display a cover with their title. Store KFX and AZW files are marked as protected. [EPUB cover metadata](https://kb.daisy.org/publishing/docs/epub/cover), [MOBI metadata](https://github.com/kovidgoyal/calibre/blob/master/format_docs/pdb/mobi.txt).
+- **Manga.** MOBI files must come from KCC and be DRM-free. Pages are sorted naturally, fitted to 600 × 800 without stretching, and stored as quality-88 JPEGs in an uncompressed CBZ. Double pages are split from right to left. Sending a volume also creates its reading settings in its `.sdr` folder.
+- **Backups.** A ZIP includes KOReader settings, statistics, patches, and library reading data. Credentials and protected files are excluded. The ZIP records the files saved on the Kindle. Close KOReader and use USB if you need to include the latest changes still in memory.
+- **Amazon block.** When removing an active block, the app saves a copy so it can enable it again. If the block was removed elsewhere before the app saved it, recover the original list from the Kindle before re-enabling it.
 
-## Arquitectura
+## Architecture
 
-`src/` contiene la interfaz React y TypeScript. `src-tauri/src/` contiene las operaciones asíncronas en Rust.
+`src/` contains the React and TypeScript interface. `src-tauri/src/` contains the asynchronous Rust operations.
 
-- `device.rs` define `DeviceTransport`, la sesión SSH con russh y el acceso a un volumen local para USB y el simulador.
-- `status.rs`, `screen.rs` y `library.rs` gestionan el panel, el framebuffer y los archivos.
-- `manga.rs` extrae y prepara las páginas. `jobs.rs` coordina los trabajos en segundo plano, su progreso y la cancelación en los puntos seguros.
-- `settings.rs` aplica los cambios con KOReader cerrado. En el dispositivo se usa LuaJIT y el serializador de KOReader para conservar las demás opciones. Se valida el archivo temporal antes de sustituir el original. Tras enviar la operación al Kindle, el script termina en el dispositivo aunque se interrumpa la conexión SSH.
-- `tools.rs` gestiona copias, estadísticas y notas. La escritura de `/etc/hosts` pasa por una función que guarda una copia, verifica el resultado e intenta desmontar el modo de escritura en todas las salidas del script. La aplicación nunca ofrece actualizar el firmware ni restablecer el Kindle.
+- `device.rs` defines `DeviceTransport`, the russh SSH session, and local-volume access for USB and the simulator.
+- `status.rs`, `screen.rs`, and `library.rs` handle the dashboard, framebuffer, and files.
+- `manga.rs` extracts and prepares pages. `jobs.rs` coordinates background work, progress, and cancellation at safe points.
+- `settings.rs` applies changes with KOReader closed. On the Kindle, it uses LuaJIT and KOReader's serializer to preserve other settings. It validates the temporary file before replacing the original. Once sent, the script finishes on the Kindle even if the SSH connection drops.
+- `tools.rs` manages backups, statistics, and notes. Changes to `/etc/hosts` go through a function that saves a backup, verifies the result, and attempts to return the system to read-only mode on every script exit. The app never offers to update firmware or reset the Kindle.
 
-### Añadir modelos
+[Design notes](docs/design/) are in Spanish.
 
-Amplía los códigos de `Model::from_serial` en [device.rs](src-tauri/src/device.rs). Para las series recientes, usa el código de tres caracteres que empieza en el índice 3. Comprueba `G000K9…` con el código `0K9` como referencia. Las series que empiezan por `B` o `9` usan un código anterior de dos caracteres. Si añades captura para otro modelo, verifica por separado la resolución, profundidad de color y stride antes de habilitarla. [Códigos de KOReader](https://github.com/koreader/koreader/blob/master/frontend/device/kindle/device.lua), [tabla de KindleTool](https://github.com/NiLuJe/KindleTool/blob/master/KindleTool/kindle_tool.h).
+### Add Kindle models
 
-### Compilar y ejecutar las pruebas
+Extend the codes in `Model::from_serial` in [device.rs](src-tauri/src/device.rs). For recent serial numbers, use the three-character code starting at index 3. Check `G000K9…` with code `0K9` as a reference. Serials that start with `B` or `9` use an older two-character code. If you add screen capture for a different model, verify its resolution, color depth, and stride separately before enabling it. [KOReader model codes](https://github.com/koreader/koreader/blob/master/frontend/device/kindle/device.lua), [KindleTool model table](https://github.com/NiLuJe/KindleTool/blob/master/KindleTool/kindle_tool.h).
 
-Para desarrollar se necesitan Node.js, Rust para Windows con MSVC y las herramientas de compilación de C++ de Visual Studio. Ejecuta estos comandos desde la carpeta del proyecto.
+### Build and run tests
+
+Development requires Node.js, Rust for Windows with MSVC, and the Visual Studio C++ Build Tools. Run these commands from the project directory.
 
 ```powershell
 npm ci
@@ -62,16 +68,16 @@ npm run tauri dev
 npm run tauri build -- --no-bundle
 ```
 
-Tauri genera `src-tauri/target/release/kindle-manager.exe` con la configuración de compilación predeterminada. [Compilar sin instalador con Tauri](https://v2.tauri.app/distribute/).
+With the default build configuration, Tauri generates `src-tauri/target/release/kindle-manager.exe`. [Build without an installer with Tauri](https://v2.tauri.app/distribute/).
 
-### Verificación en Windows
+### Windows verification
 
-Se comprobó la detección por wifi del Kindle Basic 0K9 y la captura en vivo de 600 × 800 en la aplicación de Windows. Las pruebas automatizadas cubren modelos, framebuffer, manga, Lua y los flujos de copia, restauración, notas y estadísticas del simulador. Queda por medir la frecuencia de captura por wifi y comprobar en hardware la instalación de la clave por USB, la reapertura de KOReader al editar ajustes y los cambios de sistema. El control remoto táctil opcional queda fuera de esta versión.
+Previous Windows testing verified Wi-Fi discovery and 600 × 800 live capture on the Kindle Basic 0K9. Automated tests cover models, the framebuffer, manga, Lua, and simulator workflows for backup, restore, notes, and statistics. Wi-Fi capture rate, USB key installation, KOReader reopening after settings changes, and system changes still need hardware verification. Optional touch control is outside this version.
 
-## Seguridad
+## Security
 
-La clave `kindle_ed25519` que crea la app **no tiene contraseña** y da acceso `root` al Kindle por wifi. Guárdala solo en tu PC y apaga el servidor SSH de KOReader cuando no lo uses.
+The app creates a `kindle_ed25519` key **without a passphrase** that grants `root` access to the Kindle over Wi-Fi. Keep it on your PC and turn off KOReader's SSH server when you are finished using it.
 
-## Licencia
+## License
 
 [MIT](LICENSE).

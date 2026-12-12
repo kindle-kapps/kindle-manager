@@ -1,3 +1,4 @@
+use crate::messages::Code;
 use crate::{
     device::{file_name, DeviceTransport},
     fail,
@@ -52,7 +53,7 @@ impl Read for BookFile<'_> {
             self.budget = self
                 .budget
                 .checked_sub(length)
-                .ok_or_else(|| io::Error::other("Límite de lectura de la portada alcanzado."))?;
+                .ok_or_else(|| io::Error::other(Code::CoverReadLimit.message()))?;
             self.buffer.resize(length as usize, 0);
             match self.device.read_at(self.path, self.start, &mut self.buffer) {
                 Ok(actual) if actual == length as usize => {}
@@ -62,7 +63,7 @@ impl Read for BookFile<'_> {
                         Err(error) => io::Error::other(error),
                         Ok(_) => io::Error::new(
                             io::ErrorKind::UnexpectedEof,
-                            "El libro cambió durante la lectura.",
+                            Code::CoverBookModified.message(),
                         ),
                     });
                 }
@@ -84,7 +85,7 @@ impl Seek for BookFile<'_> {
             SeekFrom::End(offset) => self.size.checked_add_signed(offset),
         }
         .ok_or_else(|| {
-            io::Error::new(io::ErrorKind::InvalidInput, "Posición de lectura inválida.")
+            io::Error::new(io::ErrorKind::InvalidInput, Code::CoverInvalidPosition.message())
         })?;
         Ok(self.position)
     }
@@ -97,12 +98,12 @@ fn asset<R: Read + Seek>(archive: &mut ZipArchive<R>, path: &str, limit: u64) ->
         || entry.is_symlink()
         || entry.enclosed_name().is_none()
     {
-        return Err(fail("El recurso de portada no es un archivo válido."));
+        return Err(fail(Code::CoverInvalidResource));
     }
     let mut bytes = Vec::new();
     entry.take(limit + 1).read_to_end(&mut bytes)?;
     if bytes.len() as u64 > limit {
-        return Err(fail("La portada supera el límite de tamaño."));
+        return Err(fail(Code::CoverTooLarge));
     }
     Ok(bytes)
 }
@@ -271,7 +272,7 @@ mod tests {
         let device = Local {
             root: temp.path().into(),
         };
-        let file = File::create(temp.path().join("Libro.epub")).unwrap();
+        let file = File::create(temp.path().join("Book.epub")).unwrap();
         let mut zip = ZipWriter::new(file);
         let options = SimpleFileOptions::default();
         zip.start_file("META-INF/container.xml", options).unwrap();
@@ -282,7 +283,7 @@ mod tests {
         zip.write_all(PNG).unwrap();
         zip.finish().unwrap();
 
-        assert!(cover(&device, "Libro.epub")
+        assert!(cover(&device, "Book.epub")
             .unwrap()
             .unwrap()
             .starts_with("data:image/png;base64,"));

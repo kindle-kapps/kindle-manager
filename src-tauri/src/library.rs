@@ -1,3 +1,5 @@
+use crate::jobs::{JobLabel, Progress};
+use crate::messages::{Code, Failure};
 use crate::{
     background,
     device::{clean, file_name, link, DeviceTransport, Item, Mode},
@@ -56,7 +58,7 @@ pub fn component(name: &str) -> Result<&str> {
             && (reserved.starts_with("COM") || reserved.starts_with("LPT"))
             && reserved.as_bytes()[3].is_ascii_digit())
     {
-        return Err(fail("Elige un nombre de archivo válido para Windows."));
+        return Err(fail(Code::InvalidWindowsFilename));
     }
     Ok(name)
 }
@@ -66,15 +68,13 @@ fn documents(path: &str, root: bool) -> Result<&str> {
     if (path == "documents" && root) || path.starts_with("documents/") {
         Ok(path)
     } else {
-        Err(fail(
-            "La biblioteca solo puede acceder a la carpeta documents.",
-        ))
+        Err(fail(Code::LibraryPathOutsideDocuments))
     }
 }
 
 fn writable(path: &str) -> Result<&str> {
     if protected(path) {
-        Err(fail("Este archivo de Amazon está protegido."))
+        Err(fail(Code::AmazonFileProtected))
     } else {
         Ok(path)
     }
@@ -91,9 +91,7 @@ pub fn walk(
         check()?;
         for item in device.list(&folder)? {
             if all.len() >= 20_000 {
-                return Err(fail(
-                    "La carpeta contiene demasiados archivos para esta operación.",
-                ));
+                return Err(fail(Code::FolderTooManyFiles));
             }
             if item.directory && !protected(&item.path) {
                 pending.push(item.path.clone());
@@ -123,7 +121,7 @@ fn entry(item: Item) -> Entry {
         protected: protected(&item.path),
         junk: junk(&item.name),
         format: if item.directory {
-            "Carpeta".into()
+            "directory".into()
         } else {
             ext(&item.name).to_ascii_uppercase()
         },
@@ -137,7 +135,7 @@ pub async fn list_library(
     mode: Mode,
     folder: String,
     cleanup: bool,
-) -> std::result::Result<Vec<Entry>, String> {
+) -> std::result::Result<Vec<Entry>, Failure> {
     background(app, move |app| {
         let device = app.transport(mode)?;
         documents(&folder, true)?;
@@ -169,7 +167,7 @@ pub async fn library_folder(
     mode: Mode,
     folder: String,
     name: String,
-) -> std::result::Result<(), String> {
+) -> std::result::Result<(), Failure> {
     background(app, move |app| {
         let _guard = app.mutations.lock().unwrap();
         let path = format!("{}/{}", documents(&folder, true)?, component(&name)?);
@@ -185,7 +183,7 @@ pub async fn move_item(
     path: String,
     folder: String,
     new_name: String,
-) -> std::result::Result<(), String> {
+) -> std::result::Result<(), Failure> {
     background(app, move |app| {
         let _guard = app.mutations.lock().unwrap();
         let device = app.transport(mode)?;
@@ -197,16 +195,16 @@ pub async fn move_item(
         if target == path { return Ok(()); }
         let (parent, _) = path.rsplit_once('/').unwrap();
         let siblings = device.list(parent)?;
-        let item = siblings.iter().find(|item| item.path == path).ok_or_else(|| fail("El elemento ya no existe."))?;
+        let item = siblings.iter().find(|item| item.path == path).ok_or_else(|| fail(Code::ItemMissing))?;
         if item.directory {
-            if target.starts_with(&format!("{path}/")) { return Err(fail("No se puede mover una carpeta dentro de sí misma.")); }
+            if target.starts_with(&format!("{path}/")) { return Err(fail(Code::MoveFolderIntoItself)); }
             if walk(device.as_ref(), &path, &mut || Ok(()))?.iter().any(|item| protected(&item.path)) {
-                return Err(fail("La carpeta contiene archivos protegidos de Amazon."));
+                return Err(fail(Code::FolderHasProtectedFiles));
             }
         }
         let old_ext = ext(&path);
         if !item.directory && ext(&target) != old_ext {
-            return Err(fail("Conserva la extensión original al renombrar el libro."));
+            return Err(fail(Code::RenameExtensionChanged));
         }
         let mut sidecars = Vec::new();
         if !item.directory && BOOKS.contains(&old_ext.as_str()) {
@@ -223,7 +221,7 @@ pub async fn move_item(
                 for (prior, moved) in sidecars[..index].iter().rev() { let _ = device.rename(moved, prior); }
                 return match device.rename(&target, &path) {
                     Ok(()) => Err(error),
-                    Err(_) => Err(fail("El libro se movió, pero no se pudo mover su carpeta de lectura. Revisa ambas carpetas.")),
+                    Err(_) => Err(fail(Code::ReadingFolderMoveFailed)),
                 };
             }
         }
@@ -237,7 +235,7 @@ fn read_tree(device: &dyn DeviceTransport, path: &str, work: &Work) -> Result<Ve
         .list(parent)?
         .into_iter()
         .find(|item| item.name == name)
-        .ok_or_else(|| fail("El elemento ya no existe."))?;
+        .ok_or_else(|| fail(Code::ItemMissing))?;
     root.path = path.into();
     let mut entries = if root.directory {
         walk(device, path, &mut || work.check())?
@@ -257,14 +255,15 @@ pub async fn remove_items(
     mode: Mode,
     paths: Vec<String>,
     backup: Option<PathBuf>,
+    backup_prefix: String,
     confirmed: bool,
-) -> std::result::Result<String, String> {
+) -> std::result::Result<String, Failure> {
     background(app, move |app| {
         if !confirmed {
-            return Err(fail("Confirma el borrado en la biblioteca."));
+            return Err(fail(Code::DeletionConfirmationRequired));
         }
         if paths.is_empty() || paths.len() > 20_000 {
-            return Err(fail("Selecciona de uno a 20 000 elementos."));
+            return Err(fail(Code::DeletionBatchSize));
         }
         for path in &paths {
             if path.contains('/') || !junk(path) {
@@ -275,14 +274,14 @@ pub async fn remove_items(
         let weak = Arc::downgrade(&app);
         let batch = Mutex::new(None);
         app.jobs
-            .start(mode, "Borrado de biblioteca".into(), move |work| {
+            .start(mode, JobLabel::LibraryDeletion, move |work| {
                 let app = weak
                     .upgrade()
-                    .ok_or_else(|| fail("La aplicación se cerró."))?;
+                    .ok_or_else(|| fail(Code::AppClosed))?;
                 let mut batch = batch
                     .try_lock()
-                    .map_err(|_| fail("Este borrado ya está en curso."))?;
-                run_remove(&app, mode, &paths, backup.as_deref(), &mut batch, work)
+                    .map_err(|_| fail(Code::DeletionInProgress))?;
+                run_remove(&app, mode, &paths, backup.as_deref().map(|path| (path, backup_prefix.as_str())), &mut batch, work)
             })
     })
     .await
@@ -297,7 +296,7 @@ fn run_remove(
     app: &crate::App,
     mode: Mode,
     paths: &[String],
-    backup: Option<&Path>,
+    backup: Option<(&Path, &str)>,
     batch: &mut Option<Removals>,
     work: &Work,
 ) -> Result<()> {
@@ -317,15 +316,15 @@ fn run_remove(
                 .then_with(|| a.path.cmp(&b.path))
         });
         entries.dedup_by(|a, b| a.path == b.path);
-        if let Some(destination) = backup {
+        if let Some((destination, prefix)) = backup {
             let base = tempfile::Builder::new()
-                .prefix("Kindle-borrados-")
+                .prefix(component(prefix)?)
                 .tempdir_in(destination)?;
             let pc = LocalBackup(base.path());
             let total = entries.len() as u64;
             for (index, item) in entries.iter().enumerate() {
                 work.update(
-                    format!("Guardando copia de {}", item.name),
+                    Progress::BackingUp { name: item.name.clone() },
                     index as u64,
                     total,
                 )?;
@@ -338,7 +337,7 @@ fn run_remove(
     let batch = batch.as_mut().unwrap();
     while let Some(item) = batch.entries.get(batch.next) {
         work.update(
-            format!("Borrando {}", item.name),
+            Progress::Deleting { name: item.name.clone() },
             batch.next as u64,
             batch.entries.len() as u64,
         )?;
@@ -369,9 +368,7 @@ impl LocalBackup<'_> {
             .open(output)?;
         let size = device.read_into(&item.path, &mut file, &mut |_| work.check())?;
         if size != item.size {
-            return Err(fail(
-                "Cambió el tamaño del archivo durante la copia de seguridad.",
-            ));
+            return Err(fail(Code::BackupFileSizeChanged));
         }
         file.sync_all()?;
         Ok(())
@@ -401,14 +398,12 @@ fn upload_paths(paths: &[PathBuf], folder: &str) -> Result<Uploads> {
     pending.reverse();
     while let Some((source, destination, images_only)) = pending.pop() {
         if files.len() > 10_000 {
-            return Err(fail("Selecciona menos de 10 000 archivos por lote."));
+            return Err(fail(Code::UploadBatchSize));
         }
         writable(&destination)?;
         let metadata = fs::symlink_metadata(&source)?;
         if link(&metadata) {
-            return Err(fail(
-                "Los enlaces y accesos directos no se pueden copiar al Kindle.",
-            ));
+            return Err(fail(Code::UploadLinkUnsupported));
         }
         if metadata.is_dir() {
             for child in fs::read_dir(source)? {
@@ -428,13 +423,11 @@ fn upload_paths(paths: &[PathBuf], folder: &str) -> Result<Uploads> {
         {
             files.push((source, destination, metadata.len()));
         } else {
-            return Err(fail(
-                "Selecciona libros compatibles o carpetas de imágenes.",
-            ));
+            return Err(fail(Code::UploadTypeUnsupported));
         }
     }
     if files.is_empty() {
-        return Err(fail("La selección no contiene archivos compatibles."));
+        return Err(fail(Code::UploadNoCompatibleFiles));
     }
     Ok(Uploads { files, next: 0 })
 }
@@ -442,7 +435,7 @@ fn upload_paths(paths: &[PathBuf], folder: &str) -> Result<Uploads> {
 fn run_upload(app: &crate::App, mode: Mode, uploads: &Mutex<Uploads>, work: &Work) -> Result<()> {
     let mut batch = uploads
         .try_lock()
-        .map_err(|_| fail("Este lote ya se está copiando."))?;
+        .map_err(|_| fail(Code::UploadInProgress))?;
     let total = batch.files.iter().map(|(_, _, size)| *size).sum();
     let mut transferred = batch.files[..batch.next]
         .iter()
@@ -459,9 +452,8 @@ fn run_upload(app: &crate::App, mode: Mode, uploads: &Mutex<Uploads>, work: &Wor
             let result: Result<()> = (|| {
                 device.mkdir(path.rsplit_once('/').unwrap().0)?;
                 let mut input = fs::File::open(source)?;
-                let size_text = |n| format!("{name} · {} / {} KB", n / 1024, size / 1024);
                 device.write_from(path, &mut input, *size, false, &mut |n| {
-                    work.update(size_text(n), transferred + n, total)
+                    work.update(Progress::Transferring { name: name.into(), done: n, total: *size }, transferred + n, total)
                 })?;
                 Ok(())
             })();
@@ -474,7 +466,7 @@ fn run_upload(app: &crate::App, mode: Mode, uploads: &Mutex<Uploads>, work: &Wor
             }
         }
         if let Some(error) = last_error {
-            return Err(fail(format!("{name}: {error}")));
+            return Err(Code::UploadFileFailed.message().with("name", name).caused_by(error.as_ref()).into());
         }
         transferred += size;
         batch.next += 1;
@@ -488,18 +480,18 @@ pub async fn upload_files(
     mode: Mode,
     paths: Vec<PathBuf>,
     folder: String,
-) -> std::result::Result<String, String> {
+) -> std::result::Result<String, Failure> {
     background(app, move |app| {
         let folder = writable(documents(&folder, true)?)?;
         let uploads = Mutex::new(upload_paths(&paths, folder)?);
         let weak = Arc::downgrade(&app);
         app.jobs.start(
             mode,
-            format!("Subida a {}", file_name(folder)),
+            JobLabel::Upload { folder: file_name(folder).into() },
             move |work| {
                 let app = weak
                     .upgrade()
-                    .ok_or_else(|| fail("La aplicación se cerró."))?;
+                    .ok_or_else(|| fail(Code::AppClosed))?;
                 run_upload(&app, mode, &uploads, work)
             },
         )
@@ -543,12 +535,12 @@ pub async fn book_cover(
     app: Shared<'_>,
     mode: Mode,
     path: String,
-) -> std::result::Result<Option<String>, String> {
+) -> std::result::Result<Option<String>, Failure> {
     static COVER_REQUESTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(3);
     let _slot = COVER_REQUESTS
         .acquire()
         .await
-        .map_err(|error| error.to_string())?;
+        .map_err(|error| Code::OperationInterrupted.message().with("detail", error.to_string()))?;
     background(app, move |app| {
         documents(&path, false)?;
         let device = app.transport(mode)?;
@@ -565,8 +557,8 @@ mod tests {
     fn deletion_keeps_originals_until_the_backup_is_complete() {
         let sandbox = tempfile::tempdir().unwrap();
         let app = crate::App::new(sandbox.path().join("app")).unwrap();
-        let folder = "documents/Notas";
-        let file = "documents/Notas/Ideas.txt";
+        let folder = "documents/Notes";
+        let file = "documents/Notes/Index.txt";
         let paths = [folder.into(), file.into()];
         let original = app.sim.read(file, 1000).unwrap();
         let work = Work::test_work();
@@ -577,7 +569,7 @@ mod tests {
             &app,
             Mode::Simulator,
             &paths,
-            Some(&missing),
+            Some((&missing, "Kindle-Deleted-")),
             &mut batch,
             &work
         )
@@ -588,7 +580,7 @@ mod tests {
             &app,
             Mode::Simulator,
             &paths,
-            Some(sandbox.path()),
+            Some((sandbox.path(), "Kindle-Deleted-")),
             &mut batch,
             &work,
         )
@@ -601,7 +593,7 @@ mod tests {
                 entry
                     .file_name()
                     .to_string_lossy()
-                    .starts_with("Kindle-borrados-")
+                    .starts_with("Kindle-Deleted-")
             })
             .unwrap()
             .path()

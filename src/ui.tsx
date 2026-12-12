@@ -1,3 +1,4 @@
+import { useT } from './i18n';
 import { useEffect, useRef, type ReactNode } from 'react';
 import { X, CircleAlert, LoaderCircle } from 'lucide-react';
 
@@ -6,6 +7,7 @@ export function Notice({ children, error = false }: { children: ReactNode; error
 }
 
 export function Modal({ title, children, close }: { title: string; children: ReactNode; close: () => void }) {
+  const t = useT();
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const element = dialog.current;
@@ -13,7 +15,7 @@ export function Modal({ title, children, close }: { title: string; children: Rea
     return () => element?.close();
   }, []);
   return <dialog ref={dialog} onCancel={event => { event.preventDefault(); close(); }} aria-label={title}>
-    <div className="dialog-head"><h2>{title}</h2><button className="icon-btn" type="button" onClick={close} aria-label="Cerrar"><X size={20}/></button></div>
+    <div className="dialog-head"><h2>{title}</h2><button className="icon-btn" type="button" onClick={close} aria-label={t('close')}><X size={20}/></button></div>
     {children}
   </dialog>;
 }

@@ -22,8 +22,8 @@ pub struct Status {
     free: Option<u64>,
     wifi: Option<String>,
     ip: Option<String>,
-    uptime: Option<String>,
-    temperature: Option<String>,
+    uptime: Option<u64>,
+    temperature: Option<f32>,
     reading: Option<Reading>,
 }
 
@@ -53,16 +53,9 @@ fn serial(text: &str) -> Option<String> {
         .map(str::to_owned)
 }
 
-fn parse_uptime(input: &str) -> Option<String> {
-    let seconds = input.split_whitespace().next()?.parse::<f64>().ok()? as u64;
-    let minutes = seconds / 60;
-    Some(if minutes < 60 {
-        format!("{minutes} min")
-    } else if minutes < 1440 {
-        format!("{} h {} min", minutes / 60, minutes % 60)
-    } else {
-        format!("{} d {} h", minutes / 1440, minutes / 60 % 24)
-    })
+fn parse_uptime(input: &str) -> Option<u64> {
+    let seconds = input.split_whitespace().next()?.parse::<f64>().ok()?;
+    Some(seconds as u64)
 }
 
 pub fn metadata_paths(book: &str) -> Vec<String> {
@@ -183,9 +176,9 @@ pub fn collect(
         status.battery = Some(78);
         status.total = Some(3_435_973_836);
         status.free = Some(2_201_170_739);
-        status.wifi = Some("Conectado".into());
+        status.wifi = Some("connected".into());
         status.ip = Some("192.168.1.42".into());
-        status.uptime = Some("6 h 24 min".into());
+        status.uptime = Some(23_040);
         status.running = Some(true);
         status.autostart = transport.map(|d| d.size("NO_KOREADER_AUTOSTART").is_err());
         status.amazon_blocks = transport
@@ -234,8 +227,8 @@ pub fn collect(
                     }
                     "wifi" => {
                         status.wifi = value(val).map(|s| match s.to_lowercase().as_str() {
-                            "connected" | "ready" | "online" => "Conectado".into(),
-                            "disconnected" | "offline" => "Desconectado".into(),
+                            "connected" | "ready" | "online" => "connected".into(),
+                            "disconnected" | "offline" => "disconnected".into(),
                             _ => s,
                         })
                     }
@@ -244,7 +237,6 @@ pub fn collect(
                             .parse::<f32>()
                             .ok()
                             .filter(|value| value.abs() < 100.0)
-                            .map(|v| format!("{v} °C").replace('.', ","))
                     }
                     "disk" => {
                         let columns: Vec<_> = val.split_whitespace().collect();

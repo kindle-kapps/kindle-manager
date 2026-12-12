@@ -1,3 +1,5 @@
+use crate::jobs::{JobLabel, Progress};
+use crate::messages::{Code, Failure};
 use crate::{
     background,
     device::{clean, quote, remote, DeviceTransport, Item, Mode, Ssh},
@@ -8,7 +10,7 @@ use crate::{
     settings::{offline_transaction, stamp},
     write_local, App, Result, Shared,
 };
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs::{self, File},
@@ -39,9 +41,7 @@ fn split_hosts(input: &str) -> Result<(String, Option<String>)> {
                 block.push_str(END);
                 block.push('\n');
             }
-            (_, BEGIN | END) => return Err(fail(
-                "El bloque de Amazon de /etc/hosts tiene marcadores repetidos o fuera de orden.",
-            )),
+            (_, BEGIN | END) => return Err(fail(Code::AmazonBlockMarkersInvalid)),
             (1, _) => {
                 block.push_str(line);
                 block.push('\n');
@@ -53,7 +53,7 @@ fn split_hosts(input: &str) -> Result<(String, Option<String>)> {
         }
     }
     if state == 1 {
-        return Err(fail("El bloque de Amazon no tiene un marcador de cierre."));
+        return Err(fail(Code::AmazonBlockEndMissing));
     }
     Ok((outside, (state == 2).then_some(block)))
 }
@@ -128,16 +128,14 @@ cmp -s /etc/hosts "$stage/new"
             .map(|out| !String::from_utf8_lossy(&out).split(',').any(|o| o.trim() == "ro"))
             .unwrap_or(true);
         return Err(fail(if still_rw {
-            "No se pudo completar el cambio en /etc/hosts y el sistema del Kindle sigue en modo escritura. Reinicia el Kindle (Ajustes → Reiniciar) para que vuelva a solo lectura. La copia previa está en .kindle-manager del Kindle."
+            Code::HostsStillWritable
         } else {
-            "No se pudo verificar el cambio en /etc/hosts. El sistema del Kindle está de nuevo en solo lectura y la copia previa está en .kindle-manager del Kindle."
+            Code::HostsChangeUnverified
         }));
     }
     let reread = ssh.exec("cat /etc/hosts", 512 * 1024, 5)?;
     if reread != replacement {
-        return Err(fail(
-            "El contenido de /etc/hosts no coincide con lo solicitado.",
-        ));
+        return Err(fail(Code::HostsContentMismatch));
     }
     Ok(())
 }
@@ -148,9 +146,9 @@ pub async fn set_amazon(
     mode: Mode,
     enabled: bool,
     confirmed: bool,
-) -> std::result::Result<usize, String> {
+) -> std::result::Result<usize, Failure> {
     background(app, move |app| {
-        if !confirmed { return Err(fail("Confirma el cambio de bloqueo de Amazon.")); }
+        if !confirmed { return Err(fail(Code::AmazonConfirmationRequired)); }
         let _guard = app.mutations.lock().unwrap();
         if mode == Mode::Simulator {
             let count = if enabled { 12 } else { 0 };
@@ -162,9 +160,9 @@ pub async fn set_amazon(
         let (mut outside, block) = split_hosts(std::str::from_utf8(&current)?)?;
         if enabled {
             if let Some(block) = block { return Ok(count_hosts(&block)); }
-            let saved = ssh.read(SAVED_BLOCK, 512 * 1024).map_err(|_| fail("El Kindle no conserva un bloque de Amazon previo. Kindle Manager puede volver a activar el bloque después de haberlo desactivado desde esta app."))?;
+            let saved = ssh.read(SAVED_BLOCK, 512 * 1024).map_err(|_| fail(Code::AmazonSavedBlockMissing))?;
             let (other, block) = split_hosts(std::str::from_utf8(&saved)?)?;
-            let block = block.filter(|s| other.trim().is_empty() && count_hosts(s) > 0 && safe_block(s)).ok_or_else(|| fail("La copia del bloqueo de Amazon no es válida."))?;
+            let block = block.filter(|s| other.trim().is_empty() && count_hosts(s) > 0 && safe_block(s)).ok_or_else(|| fail(Code::AmazonSavedBlockInvalid))?;
             outside.push_str(&block);
             root_hosts(&ssh, &current, outside.as_bytes())?;
             Ok(count_hosts(&block))
@@ -184,17 +182,17 @@ pub async fn set_autostart(
     mode: Mode,
     enabled: bool,
     confirmed: bool,
-) -> std::result::Result<(), String> {
+) -> std::result::Result<(), Failure> {
     background(app, move |app| {
         if !confirmed {
-            return Err(fail("Confirma el cambio de autoarranque."));
+            return Err(fail(Code::AutostartConfirmationRequired));
         }
         let _guard = app.mutations.lock().unwrap();
         if mode == Mode::Device && enabled {
             app.wifi()?
                 .exec("test -f /etc/upstart/koreader_autostart.conf", 100, 4)
                 .map_err(|_| {
-                    fail("No se encontró el autoarranque de KOReader instalado en el Kindle.")
+                    fail(Code::AutostartMissing)
                 })?;
         }
         let device = app.transport(mode)?;
@@ -216,23 +214,23 @@ pub async fn restart_device(
     mode: Mode,
     whole: bool,
     confirmed: bool,
-) -> std::result::Result<String, String> {
+) -> std::result::Result<String, Failure> {
     background(app, move |app| {
         if !confirmed {
-            return Err(fail("Confirma el reinicio."));
+            return Err(fail(Code::RestartConfirmationRequired));
         }
         let weak = Arc::downgrade(&app);
         app.jobs.start(
             mode,
             if whole {
-                "Reiniciar Kindle".into()
+                JobLabel::RestartKindle
             } else {
-                "Reiniciar KOReader".into()
+                JobLabel::RestartReader
             },
             move |work| {
                 let app = weak
                     .upgrade()
-                    .ok_or_else(|| fail("La aplicación se cerró."))?;
+                    .ok_or_else(|| fail(Code::AppClosed))?;
                 let _guard = app.mutations.lock().unwrap();
                 work.check()?;
                 if mode == Mode::Simulator {
@@ -301,12 +299,12 @@ fn archive(app: &App, mode: Mode, destination: &Path, work: &Work) -> Result<()>
     let device = app.transport(mode)?;
     let files = backup_files(device.as_ref(), work)?;
     if files.is_empty() {
-        return Err(fail("No se encontraron archivos de KOReader para copiar."));
+        return Err(fail(Code::BackupNoFiles));
     }
     let total = files.iter().map(|item| item.size).sum();
     let parent = destination
         .parent()
-        .ok_or_else(|| fail("Elige una carpeta del PC."))?;
+        .ok_or_else(|| fail(Code::LocalFolderRequired))?;
     let mut temp = tempfile::NamedTempFile::new_in(parent)?;
     let mut zip = ZipWriter::new(temp.as_file_mut());
     let opts = SimpleFileOptions::default()
@@ -317,10 +315,10 @@ fn archive(app: &App, mode: Mode, destination: &Path, work: &Work) -> Result<()>
         work.check()?;
         zip.start_file(&item.path, opts)?;
         let actual = device.read_into(&item.path, &mut zip, &mut |count| {
-            work.update(item.name.clone(), transferred + count, total)
+            work.update(Progress::File { name: item.name.clone() }, transferred + count, total)
         })?;
         if actual != item.size {
-            return Err(fail("KOReader modificó un archivo durante la copia. Reintenta con KOReader cerrado y el Kindle conectado por USB."));
+            return Err(fail(Code::BackupFileModified));
         }
         transferred += actual;
     }
@@ -341,20 +339,18 @@ struct Restore {
 fn validate_lua(path: &str, data: &Path, size: u64) -> Result<()> {
     if path == "koreader/settings.reader.lua" || path == "koreader/settings/gestures.lua" {
         if size > 8 * 1024 * 1024 {
-            return Err(fail(
-                "Uno de los ajustes de la copia supera el límite de tamaño.",
-            ));
+            return Err(fail(Code::BackupAssetTooLarge));
         }
         lua::eval(&fs::read(data)?)?;
     } else if path.ends_with(".lua") || path.ends_with(".lua.disabled") {
         if size > 32 * 1024 * 1024 {
-            return Err(fail("La copia contiene un archivo Lua demasiado grande."));
+            return Err(fail(Code::BackupLuaTooLarge));
         }
         let lua = lua::state()?;
         lua.load(fs::read(data)?)
             .set_mode(mlua::ChunkMode::Text)
             .into_function()
-            .map_err(|_| fail(format!("El archivo {path} no contiene Lua válido.")))?;
+            .map_err(|_| Code::BackupLuaInvalid.message().with("path", path))?;
     }
     Ok(())
 }
@@ -364,7 +360,7 @@ fn restore(app: &App, mode: Mode, source: &Path, work: &Work) -> Result<()> {
         app.transport(mode)?
     } else {
         let usb = crate::device::find_usb().ok_or_else(|| {
-            fail("Sal de KOReader y conecta el Kindle por USB para restaurar la copia.")
+            fail(Code::RestoreRequiresUsb)
         })?;
         Arc::new(crate::device::Local { root: usb.root })
     };
@@ -376,7 +372,7 @@ fn restore(app: &App, mode: Mode, source: &Path, work: &Work) -> Result<()> {
     let mut total = 0_u64;
     let length = zip.len();
     if length > 20_000 {
-        return Err(fail("El ZIP contiene demasiados archivos."));
+        return Err(fail(Code::ZipTooManyFiles));
     }
     for index in 0..length {
         work.check()?;
@@ -390,9 +386,7 @@ fn restore(app: &App, mode: Mode, source: &Path, work: &Work) -> Result<()> {
             || !backup_path(&path)
             || !seen.insert(path.to_ascii_lowercase())
         {
-            return Err(fail(
-                "El ZIP contiene archivos duplicados o ajenos a la copia de KOReader.",
-            ));
+            return Err(fail(Code::ZipEntriesInvalid));
         }
         for segment in path.split('/') {
             component(segment)?;
@@ -400,16 +394,14 @@ fn restore(app: &App, mode: Mode, source: &Path, work: &Work) -> Result<()> {
         let size = item.size();
         total = total.saturating_add(size);
         if size > 2 * 1024 * 1024 * 1024 || total > 5 * 1024 * 1024 * 1024 {
-            return Err(fail(
-                "Los archivos del ZIP superan el límite de restauración.",
-            ));
+            return Err(fail(Code::ZipRestoreSizeLimit));
         }
-        work.update(format!("Validando {path}"), index as u64, length as u64)?;
+        work.update(Progress::Validating { path: path.clone() }, index as u64, length as u64)?;
         let data = staged.path().join(format!("new-{index}"));
         let mut file = File::create(&data)?;
         let actual = std::io::copy(&mut item.by_ref().take(size + 1), &mut file)?;
         if actual != size {
-            return Err(fail("Uno de los archivos del ZIP está incompleto."));
+            return Err(fail(Code::ZipEntryIncomplete));
         }
         drop(file);
         validate_lua(&path, &data, size)?;
@@ -429,12 +421,12 @@ fn restore(app: &App, mode: Mode, source: &Path, work: &Work) -> Result<()> {
         });
     }
     if entries.is_empty() {
-        return Err(fail("La copia no contiene archivos de KOReader."));
+        return Err(fail(Code::ZipNoKoreaderFiles));
     }
     for (index, current) in entries.iter().enumerate() {
         let result = (|| {
             work.update(
-                format!("Restaurando {}", current.path),
+                Progress::Restoring { path: current.path.clone() },
                 index as u64,
                 entries.len() as u64,
             )?;
@@ -473,11 +465,8 @@ fn restore(app: &App, mode: Mode, source: &Path, work: &Work) -> Result<()> {
                     })
                     .collect::<Vec<_>>()
                     .join("\n");
-                let _ = fs::write(recovery.join("recuperacion.txt"), map);
-                return Err(fail(format!(
-                    "Se interrumpió la restauración. Se conservaron los originales del PC en {}.",
-                    recovery.display()
-                )));
+                let _ = fs::write(recovery.join("recovery.txt"), map);
+                return Err(Code::RestoreInterrupted.message().with("path", recovery.to_string_lossy().into_owned()).into());
             }
             return Err(error);
         }
@@ -510,7 +499,7 @@ fn keep_originals(app: &App, staged: tempfile::TempDir, entries: &[Restore]) {
         let _ = fs::remove_dir_all(&kept);
         return;
     }
-    let _ = fs::write(target.join("recuperacion.txt"), map);
+    let _ = fs::write(target.join("recovery.txt"), map);
     let mut old: Vec<_> = fs::read_dir(&root).into_iter().flatten().flatten().map(|e| e.path()).collect();
     old.sort();
     while old.len() > 5 {
@@ -525,26 +514,26 @@ pub async fn archive_koreader(
     file: PathBuf,
     restoring: bool,
     confirmed: bool,
-) -> std::result::Result<String, String> {
+) -> std::result::Result<String, Failure> {
     background(app, move |app| {
         if file.to_str().is_none_or(|name| ext(name) != "zip") {
-            return Err(fail("Selecciona un archivo ZIP."));
+            return Err(fail(Code::ZipRequired));
         }
         if restoring && !confirmed {
-            return Err(fail("Confirma la restauración de la copia."));
+            return Err(fail(Code::ZipRestoreConfirmationRequired));
         }
         let weak = Arc::downgrade(&app);
         app.jobs.start(
             mode,
             if restoring {
-                "Restaurar copia ZIP".into()
+                JobLabel::RestoreZip
             } else {
-                "Copia de seguridad de KOReader".into()
+                JobLabel::Backup
             },
             move |work| {
                 let app = weak
                     .upgrade()
-                    .ok_or_else(|| fail("La aplicación se cerró."))?;
+                    .ok_or_else(|| fail(Code::AppClosed))?;
                 if restoring {
                     restore(&app, mode, &file, work)
                 } else {
@@ -556,7 +545,15 @@ pub async fn archive_koreader(
     .await
 }
 
-fn collect_annotations(value: &serde_json::Value, out: &mut Vec<String>, depth: usize) {
+#[derive(Deserialize)]
+pub struct NoteLabels {
+    page: String,
+    note: String,
+    book: String,
+    prefix: String,
+}
+
+fn collect_annotations(value: &serde_json::Value, out: &mut Vec<String>, depth: usize, labels: &NoteLabels) {
     if depth > 16 {
         return;
     }
@@ -583,7 +580,7 @@ fn collect_annotations(value: &serde_json::Value, out: &mut Vec<String>, depth: 
                     .filter(|page| page.chars().count() < 25);
                 let mut lines = Vec::new();
                 if let Some(page) = page {
-                    lines.push(format!("Página {}", page.replace('\n', " ")));
+                    lines.push(format!("{} {}", labels.page, page.replace('\n', " ")));
                 }
                 if let Some(text) = text {
                     lines.push(
@@ -594,25 +591,25 @@ fn collect_annotations(value: &serde_json::Value, out: &mut Vec<String>, depth: 
                     );
                 }
                 if let Some(note) = note {
-                    lines.push(format!("Nota de lectura\n\n{note}"));
+                    lines.push(format!("{}\n\n{note}", labels.note));
                 }
                 out.push(lines.join("\n\n"));
             } else {
                 for value in item.values() {
-                    collect_annotations(value, out, depth + 1);
+                    collect_annotations(value, out, depth + 1, labels);
                 }
             }
         }
         serde_json::Value::Array(items) => {
             for item in items {
-                collect_annotations(item, out, depth + 1);
+                collect_annotations(item, out, depth + 1, labels);
             }
         }
         _ => {}
     }
 }
 
-fn markdown_name(title: &str) -> String {
+fn markdown_name(title: &str, fallback: &str) -> String {
     let name = title
         .chars()
         .map(|c| {
@@ -626,13 +623,13 @@ fn markdown_name(title: &str) -> String {
         .collect::<String>();
     let name = name.trim().trim_end_matches(['.', ' ']);
     if component(name).is_err() {
-        "Libro".into()
+        fallback.into()
     } else {
         name.into()
     }
 }
 
-fn notes(app: &App, mode: Mode, destination: &Path, work: &Work) -> Result<()> {
+fn notes(app: &App, mode: Mode, destination: &Path, labels: &NoteLabels, work: &Work) -> Result<()> {
     let device = app.transport(mode)?;
     let files = walk(device.as_ref(), "documents", &mut || work.check())?;
     let mut books: BTreeMap<String, Vec<String>> = BTreeMap::new();
@@ -648,7 +645,7 @@ fn notes(app: &App, mode: Mode, destination: &Path, work: &Work) -> Result<()> {
         .collect::<Vec<_>>();
     for (index, file) in candidates.iter().enumerate() {
         work.update(
-            format!("Leyendo {}", file.name),
+            Progress::Reading { name: file.name.clone() },
             index as u64,
             candidates.len() as u64 + 1,
         )?;
@@ -656,7 +653,7 @@ fn notes(app: &App, mode: Mode, destination: &Path, work: &Work) -> Result<()> {
         let mut snippets = Vec::new();
         for key in ["annotations", "highlight", "bookmarks"] {
             if let Some(data) = metadata.get(key) {
-                collect_annotations(data, &mut snippets, 0);
+                collect_annotations(data, &mut snippets, 0, labels);
             }
         }
         if snippets.is_empty() {
@@ -671,7 +668,7 @@ fn notes(app: &App, mode: Mode, destination: &Path, work: &Work) -> Result<()> {
             .unwrap_or_else(|| {
                 file.path
                     .rsplit_once(".sdr/")
-                    .map_or("Libro", |(path, _)| crate::device::file_name(path))
+                    .map_or(labels.book.as_str(), |(path, _)| crate::device::file_name(path))
             });
         books.entry(title.into()).or_default().extend(snippets);
     }
@@ -705,14 +702,14 @@ fn notes(app: &App, mode: Mode, destination: &Path, work: &Work) -> Result<()> {
         }
     }
     if books.is_empty() {
-        return Err(fail("No se encontraron subrayados ni notas para exportar."));
+        return Err(fail(Code::NoNotesToExport));
     }
     let temp = tempfile::Builder::new()
-        .prefix("Subrayados-Kindle-")
+        .prefix(component(&labels.prefix)?)
         .tempdir_in(destination)?;
     for (title, snippets) in books {
         work.check()?;
-        let name = markdown_name(&title);
+        let name = markdown_name(&title, component(&labels.book)?);
         let mut path = temp.path().join(format!("{name}.md"));
         let mut sequence = 2;
         while path.exists() {
@@ -737,15 +734,16 @@ pub async fn export_notes(
     app: Shared<'_>,
     mode: Mode,
     destination: PathBuf,
-) -> std::result::Result<String, String> {
+    labels: NoteLabels,
+) -> std::result::Result<String, Failure> {
     background(app, move |app| {
         let weak = Arc::downgrade(&app);
         app.jobs
-            .start(mode, "Exportar subrayados y notas".into(), move |work| {
+            .start(mode, JobLabel::ExportNotes, move |work| {
                 let app = weak
                     .upgrade()
-                    .ok_or_else(|| fail("La aplicación se cerró."))?;
-                notes(&app, mode, &destination, work)
+                    .ok_or_else(|| fail(Code::AppClosed))?;
+                notes(&app, mode, &destination, &labels, work)
             })
     })
     .await
@@ -781,7 +779,7 @@ fn statistics(app: &App, mode: Mode) -> Result<Stats> {
             .is_err()
     {
         let db = rusqlite::Connection::open(&db_path)?;
-        db.execute_batch("CREATE TABLE book (id INTEGER PRIMARY KEY, title TEXT); CREATE TABLE page_stat_data (id_book INTEGER, page INTEGER, start_time INTEGER, duration INTEGER); INSERT INTO book VALUES (1,'Cuaderno de viaje'), (2,'Manual de botánica');")?;
+        db.execute_batch("CREATE TABLE book (id INTEGER PRIMARY KEY, title TEXT); CREATE TABLE page_stat_data (id_book INTEGER, page INTEGER, start_time INTEGER, duration INTEGER); INSERT INTO book VALUES (1,'Terra Nova'), (2,'Atlas');")?;
         for (day, length) in [24, 16, 0, 29, 11, 34, 20].iter().enumerate() {
             let date = (today - chrono::Days::new(6 - day as u64))
                 .and_hms_opt(12, 0, 0)
@@ -810,17 +808,15 @@ fn statistics(app: &App, mode: Mode) -> Result<Stats> {
             let length = match device.size(&source) {
                 Ok(length) => length,
                 Err(_) if !suffix.is_empty() => continue,
-                Err(_) => return Err(fail("KOReader todavía no tiene estadísticas de lectura. Activa su complemento de estadísticas y vuelve a intentarlo.")),
+                Err(_) => return Err(fail(Code::ReadingStatsMissing)),
             };
             if length > 128 * 1024 * 1024 {
-                return Err(fail("La base de datos de estadísticas supera 128 MB."));
+                return Err(fail(Code::ReadingStatsTooLarge));
             }
             let mut destination =
                 File::create(folder.path().join(format!("statistics.sqlite3{suffix}")))?;
             if device.read_into(&source, &mut destination, &mut |_| Ok(()))? != length {
-                return Err(fail(
-                    "Las estadísticas cambiaron durante la lectura. Vuelve a intentarlo.",
-                ));
+                return Err(fail(Code::ReadingStatsModified));
             }
         }
     }
@@ -837,7 +833,7 @@ fn statistics(app: &App, mode: Mode) -> Result<Stats> {
             })
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
-    let mut titles = db.prepare("SELECT coalesce(b.title,'Libro sin título'),sum(p.duration) FROM page_stat_data p JOIN book b ON b.id = p.id_book WHERE p.duration > 0 GROUP BY b.id ORDER BY 2 DESC LIMIT 100")?;
+    let mut titles = db.prepare("SELECT b.title,sum(p.duration) FROM page_stat_data p JOIN book b ON b.id = p.id_book WHERE p.duration > 0 GROUP BY b.id ORDER BY 2 DESC LIMIT 100")?;
     let books = titles
         .query_map([], |row| {
             Ok(Book {
@@ -870,7 +866,7 @@ fn statistics(app: &App, mode: Mode) -> Result<Stats> {
 }
 
 #[tauri::command]
-pub async fn reading_stats(app: Shared<'_>, mode: Mode) -> std::result::Result<Stats, String> {
+pub async fn reading_stats(app: Shared<'_>, mode: Mode) -> std::result::Result<Stats, Failure> {
     background(app, move |app| statistics(&app, mode)).await
 }
 
@@ -883,7 +879,7 @@ mod tests {
         let sandbox = tempfile::tempdir().unwrap();
         let app = App::new(sandbox.path().join("app")).unwrap();
         let work = Work::test_work();
-        let archive_path = sandbox.path().join("copia.zip");
+        let archive_path = sandbox.path().join("backup.zip");
         let secret = "koreader/settings/SSH/secret";
         app.sim.mkdir("koreader/settings/SSH").unwrap();
         app.sim.write(secret, b"example", false).unwrap();
@@ -891,7 +887,7 @@ mod tests {
         let mut zip = ZipArchive::new(File::open(&archive_path).unwrap()).unwrap();
         assert!(zip.by_name(secret).is_err());
         assert!(zip
-            .by_name("documents/Cuaderno de viaje.sdr/metadata.txt.lua")
+            .by_name("documents/Terra Nova.sdr/metadata.txt.lua")
             .is_ok());
 
         let target = "koreader/settings.reader.lua";
@@ -902,7 +898,13 @@ mod tests {
         restore(&app, Mode::Simulator, &archive_path, &work).unwrap();
         assert_eq!(app.sim.read(target, 1000).unwrap(), original);
 
-        notes(&app, Mode::Simulator, sandbox.path(), &work).unwrap();
+        let labels = NoteLabels {
+            page: "Page".into(),
+            note: "Reading note".into(),
+            book: "Book".into(),
+            prefix: "Kindle-Highlights-".into(),
+        };
+        notes(&app, Mode::Simulator, sandbox.path(), &labels, &work).unwrap();
         let export = fs::read_dir(sandbox.path())
             .unwrap()
             .filter_map(std::result::Result::ok)
@@ -910,11 +912,11 @@ mod tests {
                 entry
                     .file_name()
                     .to_string_lossy()
-                    .starts_with("Subrayados-Kindle-")
+                    .starts_with(&labels.prefix)
             })
             .unwrap();
-        let markdown = fs::read_to_string(export.path().join("Cuaderno de viaje.md")).unwrap();
-        assert!(markdown.contains("Primera visita al valle"));
+        let markdown = fs::read_to_string(export.path().join("Terra Nova.md")).unwrap();
+        assert!(markdown.contains("Checkpoint A"));
 
         let stats = statistics(&app, Mode::Simulator).unwrap();
         assert_eq!(stats.books.len(), 2);

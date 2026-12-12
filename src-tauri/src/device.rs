@@ -1,3 +1,4 @@
+use crate::messages::Code;
 use crate::{fail, Result};
 use russh::{
     client,
@@ -45,9 +46,7 @@ pub fn clean(path: &str) -> Result<&str> {
                 .split('/')
                 .any(|p| p.is_empty() || p == "." || p == ".." || p.contains(':')))
     {
-        return Err(fail(
-            "El nombre contiene caracteres o partes de ruta no admitidos.",
-        ));
+        return Err(fail(Code::InvalidPathComponent));
     }
     Ok(path)
 }
@@ -108,12 +107,12 @@ pub trait DeviceTransport: Send + Sync {
     fn read(&self, path: &str, limit: u64) -> Result<Vec<u8>> {
         let size = self.size(path)?;
         if size > limit || size > MAX_FILE {
-            return Err(fail("El archivo es demasiado grande para esta operación."));
+            return Err(fail(Code::FileTooLarge));
         }
         let mut bytes = Vec::new();
         self.read_into(path, &mut bytes, &mut |n| {
             if n > limit {
-                Err(fail("El archivo creció durante la lectura."))
+                Err(fail(Code::FileGrewDuringRead))
             } else {
                 Ok(())
             }
@@ -143,7 +142,7 @@ impl Local {
             path.push(component);
             if let Ok(metadata) = fs::symlink_metadata(&path) {
                 if link(&metadata) {
-                    return Err(fail("No se pueden seguir enlaces dentro del dispositivo."));
+                    return Err(fail(Code::DeviceLinkUnsupported));
                 }
             }
         }
@@ -198,7 +197,7 @@ impl DeviceTransport for Local {
     fn rename(&self, from: &str, to: &str) -> Result<()> {
         let to = self.path(to)?;
         if to.exists() {
-            return Err(fail("Ya existe un elemento con ese nombre."));
+            return Err(fail(Code::ItemAlreadyExists));
         }
         Ok(fs::rename(self.path(from)?, to)?)
     }
@@ -240,10 +239,10 @@ impl DeviceTransport for Local {
         let to = self.path(path)?;
         let parent = to
             .parent()
-            .ok_or_else(|| fail("Carpeta de destino no válida."))?;
+            .ok_or_else(|| fail(Code::InvalidDestinationFolder))?;
         let mut file = tempfile::NamedTempFile::new_in(parent)?;
         if copy_stream(source, &mut file, tick)? != size {
-            return Err(fail("El tamaño del archivo cambió durante la copia."));
+            return Err(fail(Code::FileSizeChanged));
         }
         file.as_file().sync_all()?;
         tick(size)?;
@@ -323,7 +322,7 @@ pub fn find_usb() -> Option<Usb> {
 pub fn key_path() -> Result<PathBuf> {
     Ok(PathBuf::from(
         std::env::var_os("USERPROFILE")
-            .ok_or_else(|| fail("No se encontró el perfil de Windows."))?,
+            .ok_or_else(|| fail(Code::WindowsProfileMissing))?,
     )
     .join(".ssh")
     .join(KEY))
@@ -332,7 +331,7 @@ pub fn key_path() -> Result<PathBuf> {
 pub fn install_key(device: &dyn DeviceTransport, key: &Path) -> Result<()> {
     fs::create_dir_all(
         key.parent()
-            .ok_or_else(|| fail("Carpeta de claves no válida."))?,
+            .ok_or_else(|| fail(Code::InvalidKeyFolder))?,
     )?;
     if !key.is_file() {
         let output = windows_command("ssh-keygen.exe")
@@ -349,24 +348,22 @@ pub fn install_key(device: &dyn DeviceTransport, key: &Path) -> Result<()> {
             .arg(key)
             .output()?;
         if !output.status.success() {
-            return Err(fail("Windows no pudo crear la clave SSH."));
+            return Err(fail(Code::SshKeyCreationFailed));
         }
     }
     let mut command = windows_command("ssh-keygen.exe");
     let output = command.args(["-y", "-P", "", "-f"]).arg(key).output()?;
     if !output.status.success() {
-        return Err(fail(
-            "No se pudo leer la clave existente. Debe ser una clave ed25519 sin contraseña.",
-        ));
+        return Err(fail(Code::SshExistingKeyUnreadable));
     }
     let public = std::str::from_utf8(&output.stdout)?.trim();
     let mut fields = public.split_whitespace();
     if fields.next() != Some("ssh-ed25519") {
-        return Err(fail("La clave del PC debe ser ed25519."));
+        return Err(fail(Code::SshKeyTypeInvalid));
     }
     let fingerprint = fields
         .next()
-        .ok_or_else(|| fail("La clave pública no es válida."))?;
+        .ok_or_else(|| fail(Code::SshPublicKeyInvalid))?;
     let folder = "koreader/settings/SSH";
     let path = format!("{folder}/authorized_keys");
     device.mkdir(folder)?;
@@ -432,7 +429,7 @@ impl Ssh {
             observed: observed.clone(),
         };
         let private = Arc::new(load_secret_key(key, None).map_err(|_| {
-            fail("No se puede leer la clave SSH del PC. Instálala desde el asistente por USB.")
+            fail(Code::SshPrivateKeyUnreadable)
         })?);
         let handle = runtime
             .block_on(async {
@@ -444,21 +441,19 @@ impl Ssh {
                     });
                     let mut handle = client::connect(config, (ip, PORT), handler)
                         .await
-                        .map_err(|_| fail("No se pudo abrir la conexión SSH."))?;
+                        .map_err(|_| fail(Code::SshConnectionFailed))?;
                     if !handle
                         .authenticate_publickey("root", PrivateKeyWithHashAlg::new(private, None))
                         .await?
                         .success()
                     {
-                        return Err(fail(
-                            "KOReader rechazó la clave SSH. Vuelve a instalarla por USB.",
-                        ));
+                        return Err(fail(Code::SshKeyRejected));
                     }
                     Ok::<_, Box<dyn std::error::Error + Send + Sync>>(handle)
                 })
                 .await
             })
-            .map_err(|_| fail("KOReader no respondió por wifi."))??;
+            .map_err(|_| fail(Code::SshTimeout))??;
         let ssh = Self {
             ip,
             handle,
@@ -468,31 +463,27 @@ impl Ssh {
             let identity = ssh.exec("test -d /mnt/us/koreader && cat /proc/usid", 100, 3)?;
             let usid = String::from_utf8_lossy(&identity).trim().to_owned();
             if Model::from_serial(&usid).is_none() {
-                return Err(fail(
-                    "El servidor SSH no se identificó como un Kindle con KOReader.",
-                ));
+                return Err(fail(Code::SshServerUnrecognized));
             }
             // Primer emparejamiento: la serie que da el Kindle por SSH debe coincidir con la
             // que se leyó por USB al instalar la clave. Así otro equipo de la red no puede
             // hacerse pasar por el Kindle respondiendo con una serie inventada.
             if let Ok(paired) = fs::read_to_string(pin.with_file_name("kindle-serial")) {
                 if normalize_serial(&paired) != normalize_serial(&usid) {
-                    return Err(fail(
-                        "Este equipo no es el Kindle vinculado por USB. Comprueba la IP o vuelve a vincularlo con el cable.",
-                    ));
+                    return Err(fail(Code::SshWrongDevice));
                 }
             }
             let fingerprint = observed
                 .lock()
                 .unwrap()
                 .take()
-                .ok_or_else(|| fail("No se recibió la identidad SSH."))?;
+                .ok_or_else(|| fail(Code::SshIdentityMissing))?;
             let mut file = tempfile::NamedTempFile::new_in(pin.parent().unwrap())?;
             file.write_all(fingerprint.as_bytes())?;
             if file.persist_noclobber(pin).is_err()
                 && fs::read_to_string(pin).ok().as_deref() != Some(fingerprint.as_str())
             {
-                return Err(fail("La identidad SSH del Kindle cambió."));
+                return Err(fail(Code::SshIdentityChanged));
             }
         }
         Ok(ssh)
@@ -509,7 +500,7 @@ impl Ssh {
             &mut out,
             &mut |total| {
                 if total > limit as u64 {
-                    Err(fail("La respuesta del Kindle supera el tamaño previsto."))
+                    Err(fail(Code::DeviceResponseTooLarge))
                 } else {
                     Ok(())
                 }
@@ -543,13 +534,13 @@ impl Ssh {
                         }
                         ChannelMsg::ExitStatus { exit_status } => status = Some(exit_status),
                         ChannelMsg::Failure => {
-                            return Err(fail("KOReader rechazó la operación solicitada."))
+                            return Err(fail(Code::DeviceOperationRejected))
                         }
                         _ => {}
                     }
                 }
                 if status != Some(0) {
-                    return Err(fail("El Kindle no pudo completar la operación."));
+                    return Err(fail(Code::DeviceOperationFailed));
                 }
                 Ok(total)
             }
@@ -590,7 +581,7 @@ impl Ssh {
                     }
                 }
                 if status != Some(0) {
-                    return Err(fail("No se pudo escribir el archivo en el Kindle."));
+                    return Err(fail(Code::DeviceWriteFailed));
                 }
                 Ok(total)
             }
@@ -721,9 +712,7 @@ impl DeviceTransport for Ssh {
         let command = format!("p={}; (set -C; cat > \"$p\")", remote(&temp)?);
         let result = (|| {
             if self.send(&command, source, tick)? != size || self.size(&temp)? != size {
-                return Err(fail(
-                    "El tamaño recibido por el Kindle no coincide con el original.",
-                ));
+                return Err(fail(Code::DeviceSizeMismatch));
             }
             tick(size)?;
             let destination = remote(path)?;
@@ -808,26 +797,26 @@ impl Model {
             serial.get(3..6)?
         };
         let name = match code {
-            "0DU" | "0K9" | "0KA" => "Kindle Basic (8.ª generación)",
+            "0DU" | "0K9" | "0KA" => "kindle_basic_8",
             "0G1" | "0G2" | "0G4" | "0G5" | "0G6" | "0G7" | "0KB" | "0KC" | "0KD" | "0KE"
-            | "0KF" | "0KG" | "0LK" | "0LL" => "Kindle Paperwhite (7.ª generación)",
-            "0GC" | "0GD" | "0GR" | "0GS" | "0GT" | "0GU" => "Kindle Oasis (8.ª generación)",
+            | "0KF" | "0KG" | "0LK" | "0LL" => "kindle_paperwhite_7",
+            "0GC" | "0GD" | "0GR" | "0GS" | "0GT" | "0GU" => "kindle_oasis_8",
             "0LM" | "0LN" | "0LP" | "0LQ" | "0P1" | "0P2" | "0P6" | "0P7" | "0P8" | "0S1"
-            | "0S2" | "0S3" | "0S4" | "0S7" | "0SA" => "Kindle Oasis (9.ª generación)",
+            | "0S2" | "0S3" | "0S4" | "0S7" | "0SA" => "kindle_oasis_9",
             "0PP" | "0T1" | "0T2" | "0T3" | "0T4" | "0T5" | "0T6" | "0TJ" | "0TK" | "0TL"
             | "0TM" | "0TN" | "102" | "103" | "16Q" | "16R" | "16S" | "16T" | "16U" | "16V" => {
-                "Kindle Paperwhite (10.ª generación)"
+                "kindle_paperwhite_10"
             }
-            "10L" | "0WF" | "0WG" | "0WH" | "0WJ" | "0VB" => "Kindle Basic (10.ª generación)",
-            "11L" | "0WQ" | "0WP" | "0WN" | "0WM" | "0WL" => "Kindle Oasis (10.ª generación)",
-            "1Q0" | "1PX" | "1VD" | "21A" | "2BJ" | "2DK" => "Kindle Paperwhite (11.ª generación)",
-            "1LG" | "219" | "2BH" => "Kindle Paperwhite Signature (11.ª generación)",
+            "10L" | "0WF" | "0WG" | "0WH" | "0WJ" | "0VB" => "kindle_basic_10",
+            "11L" | "0WQ" | "0WP" | "0WN" | "0WM" | "0WL" => "kindle_oasis_10",
+            "1Q0" | "1PX" | "1VD" | "21A" | "2BJ" | "2DK" => "kindle_paperwhite_11",
+            "1LG" | "219" | "2BH" => "kindle_paperwhite_signature_11",
             "22D" | "25T" | "23A" | "2AQ" | "2AP" | "1XH" | "22C" => {
-                "Kindle Basic (11.ª generación)"
+                "kindle_basic_11"
             }
             "27J" | "2BL" | "263" | "227" | "2BM" | "23L" | "23M" | "270" => "Kindle Scribe",
             "33W" | "33X" | "346" | "349" | "3H3" | "3H5" | "3H8" | "3HA" | "3J5" | "3JS" => {
-                "Kindle Paperwhite (12.ª generación)"
+                "kindle_paperwhite_12"
             }
             "A89" | "3L2" | "3L3" | "3L4" | "3L5" | "3L6" | "3KM" => "Kindle Basic (2024)",
             "3H2" | "3H4" | "3H7" | "3H9" | "3JT" | "3J6" | "455" | "456" | "4EP" | "34X"
@@ -840,14 +829,14 @@ impl Model {
             "02" | "03" => "Kindle 2",
             "04" | "05" | "09" => "Kindle DX",
             "06" | "08" | "0A" => "Kindle Keyboard",
-            "0E" | "23" => "Kindle (4.ª generación)",
+            "0E" | "23" => "kindle_4",
             "0F" | "10" | "11" | "12" => "Kindle Touch",
             "24" | "1B" | "1C" | "1D" | "1F" | "20" => "Kindle Paperwhite",
             "D4" | "5A" | "D5" | "D6" | "D7" | "D8" | "F2" | "17" | "60" | "F4" | "F9" | "62"
             | "61" | "5F" => "Kindle Paperwhite 2",
-            "C6" | "DD" => "Kindle Basic (7.ª generación)",
+            "C6" | "DD" => "kindle_basic_7",
             "13" | "54" | "2A" | "4F" | "52" | "53" => "Kindle Voyage",
-            _ => "Kindle (modelo desconocido)",
+            _ => "kindle_unknown",
         };
         Some(Self {
             name,
@@ -863,7 +852,7 @@ mod tests {
     fn model_codes() {
         let kt3 = Model::from_serial("G000K9DEMO000000").unwrap();
         assert_eq!(kt3.code, "0K9");
-        assert!(kt3.name.contains("8.ª"));
+        assert_eq!(kt3.name, "kindle_basic_8");
         assert_eq!(
             Model::from_serial("B006987654321ABC").unwrap().name,
             "Kindle Keyboard"

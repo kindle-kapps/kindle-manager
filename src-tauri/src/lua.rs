@@ -1,4 +1,4 @@
-use crate::{fail, Result};
+use crate::{messages::Code, Result};
 use mlua::{ChunkMode, HookTriggers, Lua, LuaOptions, StdLib, Table, VmState};
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -7,31 +7,27 @@ pub type Values = BTreeMap<String, Value>;
 
 pub fn state() -> Result<Lua> {
     let lua =
-        Lua::new_with(StdLib::NONE, LuaOptions::default()).map_err(|e| fail(e.to_string()))?;
+        Lua::new_with(StdLib::NONE, LuaOptions::default()).map_err(|e| Code::LuaRuntime.message().with("detail", e.to_string()))?;
     lua.set_memory_limit(32 * 1024 * 1024)
-        .map_err(|e| fail(e.to_string()))?;
+        .map_err(|e| Code::LuaRuntime.message().with("detail", e.to_string()))?;
     lua.set_hook(
         HookTriggers::new().every_nth_instruction(120_000),
         |_, _| {
-            Err::<VmState, _>(mlua::Error::RuntimeError(
-                "Se excedió el límite de instrucciones en el archivo Lua".into(),
-            ))
+            Err::<VmState, _>(mlua::Error::external(Code::LuaInstructionLimit.message()))
         },
     )
-    .map_err(|e| fail(e.to_string()))?;
+    .map_err(|e| Code::LuaRuntime.message().with("detail", e.to_string()))?;
     Ok(lua)
 }
 
 pub fn table(lua: &Lua, data: &[u8]) -> Result<Table> {
-    let env = lua.create_table().map_err(|e| fail(e.to_string()))?;
+    let env = lua.create_table().map_err(|e| Code::LuaRuntime.message().with("detail", e.to_string()))?;
     lua.load(data)
         .set_mode(ChunkMode::Text)
         .set_environment(env)
         .eval()
         .map_err(|e| {
-            fail(format!(
-                "El archivo de KOReader no contiene una tabla Lua válida: {e}"
-            ))
+            Code::KoreaderLuaInvalid.message().caused_by(&e).into()
         })
 }
 
@@ -40,7 +36,7 @@ pub fn eval(data: &[u8]) -> Result<Values> {
     let table = table(&lua, data)?;
     use mlua::LuaSerdeExt;
     lua.from_value(mlua::Value::Table(table))
-        .map_err(|e| fail(e.to_string()))
+        .map_err(|e| Code::LuaRuntime.message().with("detail", e.to_string()).into())
 }
 
 pub fn literal(value: &Value) -> Result<String> {
@@ -90,4 +86,15 @@ pub fn serialize(values: &Values) -> Result<Vec<u8>> {
     let bytes = format!("return {}\n", literal(&value)?).into_bytes();
     eval(&bytes)?;
     Ok(bytes)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn instruction_limit_keeps_its_code() {
+        let error = super::eval(b"while true do end").err().expect("must stop");
+        let failure = crate::messages::Failure::from_error(error);
+        let value = serde_json::to_value(failure).unwrap();
+        assert_eq!(value["cause"]["code"], "lua_instruction_limit");
+    }
 }

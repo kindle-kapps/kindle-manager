@@ -1,8 +1,10 @@
+import { useT } from './i18n';
 import { useId } from 'react';
 
 export function Kindle() {
   const id = useId();
-  return <svg viewBox="0 0 115 162" role="img" aria-label="Ilustración del Kindle de octava generación, con una pantalla de tinta electrónica" className="kindle">
+  const t = useT();
+  return <svg viewBox="0 0 115 162" role="img" aria-label={t('kindleIllustration')} className="kindle">
     <defs>
       <linearGradient id={id + 'body'} x2="1" y2="1"><stop stopColor="#383d37"/><stop offset="1" stopColor="#161815"/></linearGradient>
       <linearGradient id={id + 'screen'} x2="0" y2="1"><stop stopColor="#d6d8bc"/><stop offset="1" stopColor="#a5a78c"/></linearGradient>

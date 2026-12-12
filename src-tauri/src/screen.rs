@@ -1,3 +1,4 @@
+use crate::messages::{Code, Failure};
 use crate::{background, device::Mode, fail, write_local, Result, Shared};
 use base64::{engine::general_purpose::STANDARD, Engine};
 use flate2::read::GzDecoder;
@@ -18,9 +19,7 @@ const DEMO: &[u8] = include_bytes!("../fixtures/framebuffer.png");
 
 fn decode(bytes: &[u8]) -> Result<Vec<u8>> {
     if bytes.len() != SIZE {
-        return Err(fail(
-            "El framebuffer no tiene el tamaño previsto para el Kindle de 8.ª generación.",
-        ));
+        return Err(fail(Code::FramebufferSizeInvalid));
     }
     let mut visible = Vec::with_capacity(WIDTH * HEIGHT);
     for row in bytes.chunks_exact(STRIDE) {
@@ -33,7 +32,7 @@ fn demo() -> &'static [u8] {
     static BYTES: OnceLock<Vec<u8>> = OnceLock::new();
     BYTES.get_or_init(|| {
         let visible = image::load_from_memory(DEMO)
-            .expect("Imagen de simulación válida")
+            .expect("Valid simulator frame")
             .to_luma8();
         let mut bytes = vec![0; SIZE];
         for (src, dst) in visible
@@ -63,7 +62,7 @@ fn pixels(app: &crate::App, mode: Mode) -> Result<Vec<u8>> {
             dd if=/dev/fb0 bs=608 count=800 2>/dev/null
         fi
     "#;
-    let raw = ssh.exec(script, SIZE + 4096, 3).map_err(|_| fail("No se pudo capturar la pantalla en formato 600 × 800. Comprueba que KOReader sigue abierto."))?;
+    let raw = ssh.exec(script, SIZE + 4096, 3).map_err(|_| fail(Code::ScreenCaptureFailed))?;
     if raw.starts_with(&[0x1f, 0x8b]) {
         let mut bytes = Vec::with_capacity(SIZE);
         GzDecoder::new(raw.as_slice())
@@ -97,7 +96,7 @@ pub async fn live_frame(
     app: Shared<'_>,
     mode: Mode,
     previous: Option<String>,
-) -> std::result::Result<Frame, String> {
+) -> std::result::Result<Frame, Failure> {
     background(app, move |app| {
         let visible = pixels(&app, mode)?;
         let mut hasher = DefaultHasher::new();
@@ -122,23 +121,23 @@ pub async fn save_frame(
     mode: Mode,
     destination: PathBuf,
     displayed: Option<String>,
-) -> std::result::Result<(), String> {
+) -> std::result::Result<(), Failure> {
     background(app, move |app| {
         if destination
             .extension()
             .and_then(|s| s.to_str())
             .is_none_or(|s| !s.eq_ignore_ascii_case("png"))
         {
-            return Err(fail("Selecciona un archivo PNG."));
+            return Err(fail(Code::PngRequired));
         }
         let bytes = if let Some(frame) = displayed {
             let encoded = frame
                 .strip_prefix("data:image/png;base64,")
                 .filter(|s| s.len() <= 800_000)
-                .ok_or_else(|| fail("La captura mostrada no es un PNG válido."))?;
+                .ok_or_else(|| fail(Code::ScreenshotPngInvalid))?;
             let bytes = STANDARD.decode(encoded)?;
             if !bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
-                return Err(fail("La captura mostrada no es un PNG válido."));
+                return Err(fail(Code::ScreenshotPngInvalid));
             }
             bytes
         } else {
@@ -150,7 +149,7 @@ pub async fn save_frame(
 }
 
 #[tauri::command]
-pub async fn refresh_eink(app: Shared<'_>, mode: Mode) -> std::result::Result<(), String> {
+pub async fn refresh_eink(app: Shared<'_>, mode: Mode) -> std::result::Result<(), Failure> {
     background(app, move |app| {
         if mode == Mode::Device {
             app.wifi()?.exec(

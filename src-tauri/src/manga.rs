@@ -1,3 +1,5 @@
+use crate::jobs::{JobLabel, Progress};
+use crate::messages::{Code, Failure};
 use crate::{
     background,
     device::{file_name, link, windows_command, Mode},
@@ -62,7 +64,7 @@ fn names(folder: &Path) -> Result<Vec<PathBuf>> {
                 files.push(path);
             }
             if files.len() > MAX_PAGES {
-                return Err(fail("El manga contiene demasiadas páginas."));
+                return Err(fail(Code::MangaTooManyPages));
             }
         }
     }
@@ -85,7 +87,7 @@ struct MobiIndex {
 }
 
 fn mobi_index<S: Read + Seek>(source: &mut S) -> Result<MobiIndex> {
-    let invalid = || fail("El archivo no contiene un índice de imágenes MOBI válido.");
+    let invalid = || fail(Code::MobiImageIndexInvalid);
     let length = usize::try_from(source.seek(SeekFrom::End(0))?)?;
     source.seek(SeekFrom::Start(0))?;
     let mut pdb = [0; 78];
@@ -111,9 +113,7 @@ fn mobi_index<S: Read + Seek>(source: &mut S) -> Result<MobiIndex> {
         return Err(invalid());
     }
     if u16be(&header, 12) != Some(0) {
-        return Err(fail(
-            "El MOBI está protegido. Selecciona un archivo sin DRM.",
-        ));
+        return Err(fail(Code::MobiProtected));
     }
     let first = u32be(&header, 108)
         .filter(|first| (1..n).contains(first))
@@ -180,7 +180,7 @@ fn mobi_records<S: Read + Seek>(source: &mut S) -> Result<Vec<(u64, u64)>> {
             images.push((offsets[i] as u64, size as u64));
         }
         if images.len() > MAX_PAGES {
-            return Err(fail("El manga contiene demasiadas páginas."));
+            return Err(fail(Code::MangaTooManyPages));
         }
     }
     Ok(images)
@@ -218,14 +218,14 @@ fn unrar() -> Result<PathBuf> {
         folders.extend(std::env::split_paths(&path));
     }
     folders.into_iter().filter(|dir| dir.is_absolute()).map(|dir| dir.join("UnRAR.exe")).find(|path| path.is_file())
-        .ok_or_else(|| fail("Para abrir CBR se necesita UnRAR o WinRAR en Windows. También puedes seleccionar un CBZ o una carpeta de imágenes."))
+        .ok_or_else(|| fail(Code::CbrReaderMissing))
 }
 
 fn bounded(source: impl Read) -> Result<Vec<u8>> {
     let mut bytes = Vec::new();
     source.take(PAGE_LIMIT + 1).read_to_end(&mut bytes)?;
     if bytes.len() as u64 > PAGE_LIMIT {
-        return Err(fail("Una página supera el límite de 32 MB."));
+        return Err(fail(Code::MangaPageTooLarge));
     }
     Ok(bytes)
 }
@@ -234,16 +234,16 @@ impl Source {
     fn open(path: &Path) -> Result<Self> {
         let metadata = fs::symlink_metadata(path)?;
         if link(&metadata) {
-            return Err(fail("Selecciona el archivo original sin enlaces."));
+            return Err(fail(Code::OriginalFileRequired));
         }
         if metadata.is_dir() {
             return Ok(Self::Directory(names(path)?));
         }
         let path_text = path
             .to_str()
-            .ok_or_else(|| fail("Nombre de archivo no válido."))?;
+            .ok_or_else(|| fail(Code::InvalidFilename))?;
         if protected(&path_text.replace('\\', "/")) {
-            return Err(fail("Selecciona un manga sin DRM."));
+            return Err(fail(Code::MangaDrmUnsupported));
         }
         match ext(path_text).as_str() {
             "cbz" => {
@@ -261,7 +261,7 @@ impl Source {
                         pages.push((entry.name().to_owned(), index));
                     }
                     if pages.len() > MAX_PAGES {
-                        return Err(fail("El manga contiene demasiadas páginas."));
+                        return Err(fail(Code::MangaTooManyPages));
                     }
                 }
                 pages.sort_by(|a, b| natural(&a.0, &b.0));
@@ -282,7 +282,7 @@ impl Source {
                     .arg(path)
                     .output()?;
                 if !output.status.success() {
-                    return Err(fail("UnRAR no pudo abrir el CBR. Comprueba que no requiera contraseña y que esté íntegro."));
+                    return Err(fail(Code::CbrOpenFailed));
                 }
                 let text = if output.stdout.starts_with(&[0xff, 0xfe]) {
                     let words = output.stdout[2..]
@@ -304,14 +304,12 @@ impl Source {
                     .map(str::to_owned)
                     .collect::<Vec<_>>();
                 if entries.len() > MAX_PAGES {
-                    return Err(fail("El manga contiene demasiadas páginas."));
+                    return Err(fail(Code::MangaTooManyPages));
                 }
                 entries.sort_by(|a, b| natural(a, b));
                 Ok(Self::Cbr(executable, path.into(), entries))
             }
-            _ => Err(fail(
-                "Selecciona un CBZ, CBR, MOBI de KCC o una carpeta de imágenes.",
-            )),
+            _ => Err(fail(Code::MangaTypeUnsupported)),
         }
     }
     fn len(&self) -> usize {
@@ -346,7 +344,7 @@ impl Source {
                 }
                 let success = child.wait()?.success();
                 if !success && output.is_ok() {
-                    return Err(fail("UnRAR no pudo extraer una de las páginas."));
+                    return Err(fail(Code::CbrExtractFailed));
                 }
                 output
             }
@@ -444,12 +442,12 @@ pub async fn manga_preview(
     app: Shared<'_>,
     source: PathBuf,
     options: Options,
-) -> std::result::Result<Vec<Sample>, String> {
+) -> std::result::Result<Vec<Sample>, Failure> {
     background(app, move |_| {
         let mut pages = Source::open(&source)?;
         let count = pages.len();
         if count == 0 {
-            return Err(fail("No se encontraron imágenes en ese manga."));
+            return Err(fail(Code::MangaNoImages));
         }
         let mut sample = vec![0, count / 2, count - 1];
         sample.dedup();
@@ -482,7 +480,7 @@ fn convert(
     let mut source = Source::open(source)?;
     let count = source.len();
     if count == 0 {
-        return Err(fail("No hay páginas en el manga seleccionado."));
+        return Err(fail(Code::MangaNoPages));
     }
     let mut file =
         tempfile::NamedTempFile::new_in(destination.and_then(Path::parent).unwrap_or(&app.data))?;
@@ -491,7 +489,7 @@ fn convert(
     let mut page_number = 1;
     for index in 0..count {
         work.update(
-            format!("Optimizando página {} de {count}", index + 1),
+            Progress::OptimizingPage { page: index + 1, total: count },
             index as u64,
             count as u64,
         )?;
@@ -522,7 +520,7 @@ fn convert(
         .iter()
         .any(|e| e.path.eq_ignore_ascii_case(&book) || e.path.eq_ignore_ascii_case(&sidecar))
     {
-        return Err(fail("Ya existe un tomo con ese nombre. Elige otro título."));
+        return Err(fail(Code::VolumeAlreadyExists));
     }
     device.mkdir(&sidecar)?;
     let result = (|| {
@@ -530,7 +528,7 @@ fn convert(
         let mut input = file.reopen()?;
         let size = input.metadata()?.len();
         device.write_from(&book, &mut input, size, false, &mut |n| {
-            work.update(format!("Copiando {title}.cbz"), n, size)
+            work.update(Progress::CopyingManga { title: title.into() }, n, size)
         })?;
         Ok(())
     })();
@@ -550,15 +548,15 @@ pub async fn manga_convert(
     series: String,
     title: Option<String>,
     destination: Option<PathBuf>,
-) -> std::result::Result<Vec<String>, String> {
+) -> std::result::Result<Vec<String>, Failure> {
     background(app, move |app| {
         if sources.is_empty() || sources.len() > 25 {
-            return Err(fail("Selecciona de uno a 25 tomos."));
+            return Err(fail(Code::MangaBatchSize));
         }
         let series = component(series.trim())?.to_owned();
         if let Some(local) = &destination {
             if sources.len() != 1 || local.to_str().is_none_or(|path| ext(path) != "cbz") {
-                return Err(fail("Guarda un tomo cada vez con extensión CBZ."));
+                return Err(fail(Code::CbzSaveOneVolume));
             }
         } else {
             app.transport(mode)?;
@@ -576,7 +574,7 @@ pub async fn manga_convert(
                         source.file_stem()?.to_str()
                     }
                 })
-                .ok_or_else(|| fail("Elige un título para el tomo."))?;
+                .ok_or_else(|| fail(Code::VolumeTitleRequired))?;
             let title = component(title.trim_end_matches(" - KCC"))?.to_owned();
             input.push((source, title));
         }
@@ -587,10 +585,10 @@ pub async fn manga_convert(
                 let series = series.clone();
                 let destination = destination.clone();
                 app.jobs
-                    .start(mode, format!("Manga · {title}"), move |work| {
+                    .start(mode, JobLabel::Manga { title: title.clone() }, move |work| {
                         let app = weak
                             .upgrade()
-                            .ok_or_else(|| fail("La aplicación se cerró."))?;
+                            .ok_or_else(|| fail(Code::AppClosed))?;
                         convert(
                             &app,
                             mode,

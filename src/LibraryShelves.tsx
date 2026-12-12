@@ -1,6 +1,7 @@
+import { useT } from './i18n';
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { ArrowRight, BookOpen, FolderOpen, LockKeyhole, MoreHorizontal } from 'lucide-react';
-import { call, formatSize } from './api';
+import { call } from './api';
 import type { Entry, Mode } from './types';
 import { Busy } from './ui';
 
@@ -9,15 +10,15 @@ export function bookTitle(item: Entry): string {
   return !item.directory && dot > 0 ? item.name.slice(0, dot) : item.name;
 }
 
-export function bookFormat(item: Entry): string {
-  return item.format || 'Archivo';
+export function bookFormat(item: Entry, t: ReturnType<typeof useT>): string {
+  return item.directory ? t('directory') : item.format || t('file');
 }
 
 type Sort = 'name' | 'size' | 'format';
-const collator = new Intl.Collator('es', { numeric: true, sensitivity: 'base' });
 const coverCache = new Map<string, Promise<string | null>>();
 
-export function sortLibrary(entries: Entry[], sort: Sort): Entry[] {
+export function sortLibrary(entries: Entry[], sort: Sort, locale: string): Entry[] {
+  const collator = new Intl.Collator(locale, { numeric: true, sensitivity: 'base' });
   return [...entries].sort((a, b) => {
     if (a.directory !== b.directory) return a.directory ? -1 : 1;
     if (sort === 'size' && a.size !== b.size) return b.size - a.size;
@@ -48,6 +49,7 @@ const coverColors = [
 ];
 
 export function BookCover({ item, mode }: { item: Entry; mode: Mode }) {
+  const t = useT();
   const [source, setSource] = useState<string>();
   const target = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -69,18 +71,19 @@ export function BookCover({ item, mode }: { item: Entry; mode: Mode }) {
     {source ? <img src={source} alt="" draggable={false} onError={() => setSource(undefined)}/> : <>
       <div className="shelf-jacket-symbol">{item.directory ? <FolderOpen size={23}/> : item.protected ? <LockKeyhole size={21}/> : <BookOpen size={22}/>}</div>
       <span className="shelf-jacket-title">{bookTitle(item)}</span>
-      <span className="shelf-jacket-format">{bookFormat(item)}</span>
+      <span className="shelf-jacket-format">{bookFormat(item, t)}</span>
     </>}
   </div>;
 }
 
 function BookTile({ item, mode, onOpen }: { item: Entry; mode: Mode; onOpen: (item: Entry) => void }) {
+  const t = useT();
   return <li className="shelf-slot">
-    <button className="shelf-book" onClick={() => onOpen(item)} aria-label={(item.directory ? 'Abrir sección ' : 'Ver ficha de ') + bookTitle(item)} title={item.name}>
+    <button className="shelf-book" onClick={() => onOpen(item)} aria-label={t(item.directory ? 'openNamedSection' : 'viewBookDetails', { name: bookTitle(item) })} title={item.name}>
       <BookCover item={item} mode={mode}/>
       <div className="shelf-book-label">
         <strong>{bookTitle(item)}</strong>
-        <small>{item.directory ? 'Subsección' : item.protected ? bookFormat(item) + ' · Protegido' : bookFormat(item) + ' · ' + formatSize(item.size)}</small>
+        <small>{item.directory ? t('subsection') : item.protected ? t('protectedFormat', { format: bookFormat(item, t) }) : bookFormat(item, t) + ' · ' + t.size(item.size)}</small>
       </div>
     </button>
   </li>;
@@ -100,6 +103,7 @@ function FolderShelf({ folder, mode, sort, refresh, searching, onOpen, onManage 
   folder: Entry; mode: Mode; sort: Sort; refresh: number; searching: boolean;
   onOpen: (item: Entry) => void; onManage: (item: Entry) => void;
 }) {
+  const t = useT();
   const target = useRef<HTMLElement>(null);
   const [entries, setEntries] = useState<Entry[]>();
   const [unavailable, setUnavailable] = useState(false);
@@ -123,29 +127,30 @@ function FolderShelf({ folder, mode, sort, refresh, searching, onOpen, onManage 
     return () => { active = false; };
   }, [mode, folder.path, folder.protected, refresh, visible, searching]);
 
-  const preview = entries && sortLibrary(entries, sort).sort((a, b) => Number(a.directory) - Number(b.directory)).slice(0, 4);
+  const preview = entries && sortLibrary(entries, sort, t.locale).sort((a, b) => Number(a.directory) - Number(b.directory)).slice(0, 4);
   return <section ref={target} className="shelf-section" aria-label={folder.name}>
     <div className="shelf-heading">
       <h2><FolderOpen size={19}/>{folder.name}</h2>
-      {folder.protected ? <small><LockKeyhole size={14}/>Carpeta protegida</small> : <div className="shelf-actions">
-        <button className="icon-btn bare" onClick={() => onManage(folder)} title="Gestionar sección" aria-label={'Gestionar sección ' + folder.name}><MoreHorizontal size={19}/></button>
-        <button className="secondary shelf-open" onClick={() => onOpen(folder)} aria-label={'Abrir sección ' + folder.name}>Abrir sección <ArrowRight size={15}/></button>
+      {folder.protected ? <small><LockKeyhole size={14}/>{t('protectedFolder')}</small> : <div className="shelf-actions">
+        <button className="icon-btn bare" onClick={() => onManage(folder)} title={t('manageSection')} aria-label={t('manageNamedSection', { name: folder.name })}><MoreHorizontal size={19}/></button>
+        <button className="secondary shelf-open" onClick={() => onOpen(folder)} aria-label={t('openNamedSection', { name: folder.name })}>{t('openSection')} <ArrowRight size={15}/></button>
       </div>}
     </div>
     {!searching && !folder.protected && (preview?.length
       ? <ShelfBooks items={preview} mode={mode} onOpen={onOpen}/>
-      : <div className="shelf-section-empty">{unavailable ? 'Abre la sección para consultar su contenido.' : entries ? 'Sección vacía' : <Busy label="Cargando sección…"/>}</div>)}
+      : <div className="shelf-section-empty">{unavailable ? t('openToBrowse') : entries ? t('emptySection') : <Busy label={t('loadingSection')}/>}</div>)}
   </section>;
 }
 
 export function LibraryShelves({ items, mode, sort, refresh, atRoot, searching, onOpen, onManage }: ShelfProps & {
   sort: Sort; refresh: number; atRoot: boolean; searching: boolean; onManage: (item: Entry) => void;
 }) {
+  const t = useT();
   const books = items.filter(item => !item.directory);
   const folders = items.filter(item => item.directory);
   return <div className="library-shelves">
-    {books.length > 0 && <section className="shelf-section" aria-label="Libros de esta carpeta">
-      <div className="shelf-heading"><h2><BookOpen size={19}/>{searching ? 'Libros encontrados' : atRoot && folders.length ? 'Libros sin carpeta' : 'Libros'}</h2></div>
+    {books.length > 0 && <section className="shelf-section" aria-label={t('booksInFolder')}>
+      <div className="shelf-heading"><h2><BookOpen size={19}/>{searching ? t('booksFound') : atRoot && folders.length ? t('booksWithoutFolder') : t('books')}</h2></div>
       <ShelfBooks items={books} mode={mode} onOpen={onOpen}/>
     </section>}
     {folders.map(folder => <FolderShelf key={folder.path} folder={folder} mode={mode} sort={sort} refresh={refresh} searching={searching} onOpen={onOpen} onManage={onManage}/>)}
