@@ -2,6 +2,7 @@
 
 mod device;
 mod lua;
+mod screen;
 mod status;
 
 use base64::{engine::general_purpose::STANDARD, Engine};
@@ -199,7 +200,8 @@ fn main() {
             app.manage(Arc::new(state));
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![get_preferences, save_preferences, device_status, setup_key])
+        .invoke_handler(tauri::generate_handler![get_preferences, save_preferences, device_status, setup_key,
+            screen::live_frame, screen::save_frame, screen::refresh_eink])
         .run(tauri::generate_context!())
         .expect("No se pudo iniciar Kindle Manager");
 }

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { BookOpen, Cable, ChevronRight, CircleHelp, LibraryBig, Monitor, PanelsTopLeft, Settings2, Wifi, Wrench, BookImage, FlaskConical } from 'lucide-react';
 import { call, errorText, initialPreferences } from './api';
 import { Home } from './Home';
+import { Screen } from './Screen';
 import { Modal, Notice } from './ui';
 import type { Mode, Page, Preferences, Status } from './types';
 
@@ -108,6 +109,7 @@ export function App() {
         {error && <Notice error>{error}</Notice>}
         {message && <Notice>{message}</Notice>}
         {page === 'home' ? <Home preferences={preferences} status={status} scanning={scanning} search={() => void update(preferences.mode, true)} change={next => void change(next)} edit={() => setEditing(true)} openLibrary={() => navigate('library')} openSetup={() => setSetup(true)}/>
+          : page === 'screen' ? <Screen mode={preferences.mode} connected={status.ssh} setup={() => setSetup(true)}/>
           : <div className="page-title"><div><h1>{title}</h1></div></div>}
       </main>
     </div>
