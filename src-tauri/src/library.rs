@@ -3,13 +3,12 @@ use crate::{
     device::{clean, file_name, link, DeviceTransport, Item, Mode},
     fail,
     jobs::Work,
-    picture, Result, Shared,
+    Result, Shared,
 };
 use serde::Serialize;
 use std::{
     cmp::Ordering,
     fs,
-    io::{Cursor, Read},
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
 };
@@ -539,70 +538,21 @@ pub fn natural(a: &str, b: &str) -> Ordering {
     }
 }
 
-pub fn cover(device: &dyn DeviceTransport, path: &str) -> Result<Option<String>> {
-    if protected(path) {
-        return Ok(None);
-    }
-    let format = ext(path);
-    if image(path) {
-        return Ok(picture(&device.read(path, 12 * 1024 * 1024)?, 100, 140).ok());
-    }
-    for folder in crate::status::metadata_paths(path)
-        .iter()
-        .filter_map(|s| s.rsplit_once('/').map(|(folder, _)| folder))
-    {
-        if let Ok(entries) = device.list(folder) {
-            for item in entries
-                .iter()
-                .filter(|item| item.name.starts_with("cover.") && image(&item.name))
-            {
-                if let Ok(cover) = device
-                    .read(&item.path, 4 * 1024 * 1024)
-                    .and_then(|data| picture(&data, 140, 180))
-                {
-                    return Ok(Some(cover));
-                }
-            }
-        }
-    }
-    if !matches!(format.as_str(), "epub" | "cbz") {
-        return Ok(None);
-    }
-    let bytes = device.read(path, 28 * 1024 * 1024)?;
-    let mut zip = zip::ZipArchive::new(Cursor::new(&bytes))?;
-    let mut names = zip
-        .file_names()
-        .filter(|name| {
-            image(name) && !name.contains("__MACOSX") && !file_name(name).starts_with("._")
-        })
-        .map(str::to_owned)
-        .collect::<Vec<_>>();
-    if format == "epub" {
-        names.retain(|name| file_name(name).to_ascii_lowercase().contains("cover"));
-    }
-    names.sort_by(|a, b| natural(a, b));
-    if let Some(name) = names.first() {
-        let mut data = Vec::new();
-        zip.by_name(name)?
-            .take(6 * 1024 * 1024 + 1)
-            .read_to_end(&mut data)?;
-        if data.len() <= 6 * 1024 * 1024 {
-            return Ok(picture(&data, 140, 180).ok());
-        }
-    }
-    Ok(None)
-}
-
 #[tauri::command]
 pub async fn book_cover(
     app: Shared<'_>,
     mode: Mode,
     path: String,
 ) -> std::result::Result<Option<String>, String> {
+    static COVER_REQUESTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(3);
+    let _slot = COVER_REQUESTS
+        .acquire()
+        .await
+        .map_err(|error| error.to_string())?;
     background(app, move |app| {
         documents(&path, false)?;
         let device = app.transport(mode)?;
-        Ok(cover(device.as_ref(), &path).unwrap_or_default())
+        crate::covers::cover(device.as_ref(), &path)
     })
     .await
 }

@@ -77,8 +77,15 @@ fn u32be(data: &[u8], offset: usize) -> Option<usize> {
     Some(u32::from_be_bytes(data.get(offset..offset.checked_add(4)?)?.try_into().ok()?) as usize)
 }
 
-fn mobi_records<S: Read + Seek>(source: &mut S) -> Result<Vec<(u64, u64)>> {
-    let invalid = || fail("La estructura MOBI no coincide con la de un archivo generado por KCC.");
+struct MobiIndex {
+    offsets: Vec<usize>,
+    first: usize,
+    thumbnail: Option<usize>,
+    cover: Option<usize>,
+}
+
+fn mobi_index<S: Read + Seek>(source: &mut S) -> Result<MobiIndex> {
+    let invalid = || fail("El archivo no contiene un índice de imágenes MOBI válido.");
     let length = usize::try_from(source.seek(SeekFrom::End(0))?)?;
     source.seek(SeekFrom::Start(0))?;
     let mut pdb = [0; 78];
@@ -105,13 +112,14 @@ fn mobi_records<S: Read + Seek>(source: &mut S) -> Result<Vec<(u64, u64)>> {
     }
     if u16be(&header, 12) != Some(0) {
         return Err(fail(
-            "El MOBI está protegido. Selecciona un MOBI de KCC sin DRM.",
+            "El MOBI está protegido. Selecciona un archivo sin DRM.",
         ));
     }
     let first = u32be(&header, 108)
         .filter(|first| (1..n).contains(first))
         .ok_or_else(invalid)?;
-    let mut thumb = None;
+    let mut thumbnail = None;
+    let mut cover = None;
     if u32be(&header, 128).unwrap_or(0) & 0x40 != 0 {
         let exth = u32be(&header, 20)
             .and_then(|n| n.checked_add(16))
@@ -131,16 +139,34 @@ fn mobi_records<S: Read + Seek>(source: &mut S) -> Result<Vec<(u64, u64)>> {
                 let entry_size = u32be(&header, cursor + 4)
                     .filter(|n| *n >= 8 && *n <= end - cursor)
                     .ok_or_else(invalid)?;
-                if u32be(&header, cursor) == Some(202) && entry_size >= 12 {
-                    thumb = u32be(&header, cursor + 8).and_then(|offset| first.checked_add(offset));
+                if entry_size >= 12 {
+                    let record = u32be(&header, cursor + 8)
+                        .and_then(|offset| first.checked_add(offset))
+                        .filter(|record| *record < n);
+                    match u32be(&header, cursor) {
+                        Some(201) => cover = record,
+                        Some(202) => thumbnail = record,
+                        _ => {}
+                    }
                 }
                 cursor += entry_size;
             }
         }
     }
+    Ok(MobiIndex {
+        offsets,
+        first,
+        thumbnail,
+        cover,
+    })
+}
+
+fn mobi_records<S: Read + Seek>(source: &mut S) -> Result<Vec<(u64, u64)>> {
+    let index = mobi_index(source)?;
+    let offsets = index.offsets;
     let mut images = Vec::new();
-    for i in first..n {
-        if thumb == Some(i) {
+    for i in index.first..offsets.len() - 1 {
+        if index.thumbnail == Some(i) {
             continue;
         }
         let size = offsets[i + 1] - offsets[i];
@@ -158,6 +184,25 @@ fn mobi_records<S: Read + Seek>(source: &mut S) -> Result<Vec<(u64, u64)>> {
         }
     }
     Ok(images)
+}
+
+pub fn mobi_cover<S: Read + Seek>(source: &mut S, limit: u64) -> Result<Option<Vec<u8>>> {
+    let index = mobi_index(source)?;
+    let records = index.cover.into_iter().chain(index.thumbnail);
+    for record in records {
+        let start = index.offsets[record];
+        let size = (index.offsets[record + 1] - start) as u64;
+        if size < 12 || size > limit {
+            continue;
+        }
+        source.seek(SeekFrom::Start(start as u64))?;
+        let mut bytes = vec![0; size as usize];
+        source.read_exact(&mut bytes)?;
+        if image::guess_format(&bytes).is_ok() {
+            return Ok(Some(bytes));
+        }
+    }
+    Ok(None)
 }
 
 fn unrar() -> Result<PathBuf> {
@@ -582,11 +627,14 @@ mod tests {
         put(&mut data, r + 108, 1);
         put(&mut data, r + 128, 0x40);
         data[r + 148..r + 152].copy_from_slice(b"EXTH");
-        put(&mut data, r + 152, 24);
-        put(&mut data, r + 156, 1);
+        put(&mut data, r + 152, 36);
+        put(&mut data, r + 156, 2);
         put(&mut data, r + 160, 202);
         put(&mut data, r + 164, 12);
         put(&mut data, r + 168, 0);
+        put(&mut data, r + 172, 201);
+        put(&mut data, r + 176, 12);
+        put(&mut data, r + 180, 1);
         let png = b"\x89PNG\r\n\x1a\n";
         data[312..320].copy_from_slice(png);
         data[340..348].copy_from_slice(png);
@@ -594,8 +642,15 @@ mod tests {
             mobi_records(&mut Cursor::new(&data)).unwrap(),
             vec![(340, 30)]
         );
+        assert_eq!(
+            mobi_cover(&mut Cursor::new(&data), 1024)
+                .unwrap()
+                .as_deref(),
+            Some(&data[340..370])
+        );
         data[r + 13] = 2;
         assert!(mobi_records(&mut Cursor::new(&data)).is_err());
+        assert!(mobi_cover(&mut Cursor::new(&data), 1024).is_err());
     }
 
     #[test]

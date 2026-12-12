@@ -7,7 +7,7 @@ use russh::{
 use serde::{Deserialize, Serialize};
 use std::{
     fs,
-    io::{Read, Write},
+    io::{Read, Seek, SeekFrom, Write},
     net::{Ipv4Addr, SocketAddr, TcpStream, UdpSocket},
     path::{Path, PathBuf},
     process::Command,
@@ -89,6 +89,7 @@ pub trait DeviceTransport: Send + Sync {
     fn rename(&self, from: &str, to: &str) -> Result<()>;
     fn remove_file(&self, path: &str) -> Result<()>;
     fn remove_dir(&self, path: &str) -> Result<()>;
+    fn read_at(&self, path: &str, offset: u64, buffer: &mut [u8]) -> Result<usize>;
     fn read_into(
         &self,
         path: &str,
@@ -206,6 +207,19 @@ impl DeviceTransport for Local {
     }
     fn remove_dir(&self, path: &str) -> Result<()> {
         Ok(fs::remove_dir(self.path(path)?)?)
+    }
+    fn read_at(&self, path: &str, offset: u64, buffer: &mut [u8]) -> Result<usize> {
+        let mut file = fs::File::open(self.path(path)?)?;
+        file.seek(SeekFrom::Start(offset))?;
+        let mut filled = 0;
+        while filled < buffer.len() {
+            let count = file.read(&mut buffer[filled..])?;
+            if count == 0 {
+                break;
+            }
+            filled += count;
+        }
+        Ok(filled)
     }
     fn read_into(
         &self,
@@ -644,6 +658,27 @@ impl DeviceTransport for Ssh {
     fn remove_dir(&self, path: &str) -> Result<()> {
         self.exec(&format!("rmdir {}", remote(path)?), 100, 5)
             .map(|_| ())
+    }
+    fn read_at(&self, path: &str, offset: u64, buffer: &mut [u8]) -> Result<usize> {
+        const BLOCK: usize = 4096;
+        if buffer.is_empty() {
+            return Ok(0);
+        }
+        let skip = offset / BLOCK as u64;
+        let prefix = (offset % BLOCK as u64) as usize;
+        let count = (prefix + buffer.len()).div_ceil(BLOCK);
+        let bytes = self.exec(
+            &format!(
+                "p={}; test ! -L \"$p\" && dd if=\"$p\" bs={BLOCK} skip={skip} count={count} 2>/dev/null",
+                remote(path)?
+            ),
+            count * BLOCK,
+            8,
+        )?;
+        let available = bytes.get(prefix..).unwrap_or_default();
+        let length = available.len().min(buffer.len());
+        buffer[..length].copy_from_slice(&available[..length]);
+        Ok(length)
     }
     fn read_into(
         &self,

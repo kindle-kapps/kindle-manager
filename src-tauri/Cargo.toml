@@ -1,6 +1,6 @@
 [package]
 name = "kindle-manager"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 
 [build-dependencies]
@@ -23,3 +23,5 @@ chrono = { version = "0.4", features = ["clock", "serde"] }
 tempfile = "3"
 uuid = { version = "1", features = ["v4"] }
 regex = "1"
+quick-xml = "0.42"
+percent-encoding = "2"
