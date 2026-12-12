@@ -166,7 +166,15 @@ pub fn collect(
             .read("koreader/git-rev", 1024)
             .ok()
             .and_then(|data| value(&String::from_utf8_lossy(&data)));
-        status.jailbreak = Some(device.size("JAILBROKEN.txt").is_ok());
+        // JAILBROKEN.txt lo crean algunos métodos, no todos (WinterBreak puede no dejarlo).
+        // KOReader o sus scriptlets en la partición de usuario solo funcionan con jailbreak.
+        // Sin indicios queda en None (desconocido); SSH lo confirma abajo.
+        if ["JAILBROKEN.txt", "koreader/reader.lua", "documents/KOReader.sh"]
+            .iter()
+            .any(|p| device.size(p).is_ok())
+        {
+            status.jailbreak = Some(true);
+        }
         status.reading = current(device, true);
     }
     if simulator {
@@ -197,6 +205,7 @@ pub fn collect(
             field temp lipc-get-prop com.lab126.powerd battTemperature
             field disk sh -c 'df -k /mnt/us | tail -n 1'
             field amazon awk '/^# BEGIN amazon-block/{f=1; next} /^# END amazon-block/{f=0} f && NF>1 && $1 !~ /^#/{for(i=2;i<=NF && $i !~ /^#/;i++) a[$i]=1} END{for(i in a) n++; print n+0}' /etc/hosts
+            field jailbreak sh -c 'if [ -f /etc/uks/pubdevkey01.pem ] || [ -d /var/local/kmc ] || [ -d /var/local/mkk ]; then echo yes; else echo no; fi'
             field autostart sh -c 'if [ -f /etc/upstart/koreader_autostart.conf ] && [ ! -e /mnt/us/NO_KOREADER_AUTOSTART ]; then echo yes; else echo no; fi'
         "#;
         if let Ok(bytes) = ssh.exec(command, 16 * 1024, 5) {
@@ -252,6 +261,7 @@ pub fn collect(
                     }
                     "amazon" => status.amazon_blocks = val.parse().ok(),
                     "autostart" => status.autostart = Some(val == "yes"),
+                    "jailbreak" => status.jailbreak = Some(val == "yes"),
                     _ => {}
                 }
             }

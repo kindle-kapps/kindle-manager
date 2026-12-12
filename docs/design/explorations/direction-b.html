@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="es"><meta charset="utf-8"><title>B — Espejo de tinta</title>
+<!-- Exploración de diseño. Datos de ejemplo, no van a producción. -->
+<style>
+/* 16 niveles de gris, como el panel e-ink */
+:root{--g0:#111;--g1:#1c1c1b;--g2:#262625;--g3:#30302e;--g5:#4a4a47;--g8:#82827d;--g11:#b9b9b3;--g14:#e6e6e0;--g15:#f4f4ee;--signal:#e8b04a}
+*{box-sizing:border-box}body{margin:0;background:var(--g1);color:var(--g14);font:13px/1.45 "Segoe UI Variable Text","Segoe UI",sans-serif}
+.app{display:grid;grid-template-columns:56px 1fr 340px;height:100vh}
+.rail{background:var(--g0);display:flex;flex-direction:column;align-items:center;gap:6px;padding:14px 0}
+.rail i{width:36px;height:36px;display:grid;place-items:center;color:var(--g8);font-style:normal;font-size:16px;border-left:2px solid transparent}
+.rail i.on{color:var(--g15);border-left-color:var(--g15)}
+.stage{display:flex;flex-direction:column;min-width:0}
+.bar{display:flex;align-items:center;gap:4px;height:44px;padding:0 16px;border-bottom:1px solid var(--g3);color:var(--g11)}
+.bar b{color:var(--g15);font-weight:600;margin-right:auto}.bar span{font:12px "Cascadia Mono",Consolas,monospace;color:var(--g8);margin-right:14px}
+.tool{background:var(--g2);border:1px solid var(--g3);color:var(--g14);padding:6px 10px;font:600 12px "Segoe UI",sans-serif}
+.table{flex:1;display:grid;place-items:center;background:repeating-linear-gradient(0deg,var(--g1) 0 23px,#202020 23px 24px)}
+.device{background:#d9d8d2;padding:26px 22px 46px;border-radius:14px;box-shadow:0 1px 0 #fff4 inset,0 20px 40px #0008}
+.eink{width:420px;height:560px;background:#e9e8e1;color:#222;padding:30px 34px;font:15px/1.6 Georgia,serif;position:relative;overflow:hidden}
+.eink h4{font:600 11px "Segoe UI",sans-serif;letter-spacing:.1em;text-transform:uppercase;color:#555;margin:0 0 18px;display:flex;justify-content:space-between}
+.eink p{margin:0 0 12px;text-align:justify;hyphens:auto}
+.eink footer{position:absolute;bottom:14px;left:34px;right:34px;display:flex;justify-content:space-between;font:11px "Segoe UI",sans-serif;color:#555}
+.cap{font:11px "Cascadia Mono",Consolas,monospace;color:var(--g8);text-align:center;margin-top:10px}
+.inspector{background:var(--g2);border-left:1px solid var(--g3);overflow:auto}
+.id{padding:18px;border-bottom:1px solid var(--g3)}
+.id h1{font:600 22px/1.1 "Segoe UI Variable Display","Segoe UI",sans-serif;margin:0 0 4px;letter-spacing:-.01em}
+.id p{margin:0;color:var(--g8)}.live{display:inline-flex;gap:6px;align-items:center;margin-top:10px;color:var(--g15);font-weight:600}.live::before{content:"";width:7px;height:7px;background:var(--signal)}
+.grp{padding:12px 18px;border-bottom:1px solid var(--g3)}
+.grp h2{font:600 11px "Segoe UI",sans-serif;letter-spacing:.1em;text-transform:uppercase;color:var(--g8);margin:4px 0 8px}
+.row{display:flex;justify-content:space-between;padding:5px 0}.row span{color:var(--g11)}.row b{font:500 12px "Cascadia Mono",Consolas,monospace;color:var(--g15)}
+.seg{display:grid;grid-template-columns:repeat(16,1fr);gap:2px;margin:4px 0 8px}.seg i{height:8px;background:var(--g15)}.seg i.off{background:var(--g5)}
+.reading{display:flex;gap:12px;align-items:center}.reading div:first-child{width:38px;height:52px;background:var(--g11)}
+</style>
+<div class="app">
+<nav class="rail"><i class="on">▣</i><i>◫</i><i>▤</i><i>◧</i><i>⚙</i><i>⚒</i></nav>
+<section class="stage">
+<div class="bar"><b>Pantalla del Kindle</b><span>600×800 · 8 bpp · 1,8 img/s</span><button class="tool">Refresco completo</button><button class="tool">Captura PNG</button><button class="tool">Pausar</button></div>
+<div class="table"><div><div class="device"><div class="eink"><h4><span>Cuaderno de viaje</span><span>Cap. 9</span></h4>
+<p>El tren se detuvo en una estación sin nombre. Desde la ventanilla solo se veía un campo de trigo cortado y una torre de agua pintada de blanco, con las letras ya borradas por el sol.</p>
+<p>Anoté la hora en el margen del cuaderno, como hacía siempre, aunque nadie me lo hubiera pedido. Era una costumbre heredada de mi padre, que medía los viajes por paradas y no por kilómetros.</p>
+<p>Al otro lado del pasillo, una mujer leía un libro sin tapas. Cada vez que pasaba página levantaba la vista, comprobaba que el campo seguía allí y volvía a la lectura.</p>
+<footer><span>12:41 · 78 %</span><span>Quedan 6 págs. del capítulo</span></footer></div></div>
+<div class="cap">en directo · hace 0,4 s</div></div></div>
+</section>
+<aside class="inspector">
+<div class="id"><h1>Mi Kindle</h1><p>Kindle Basic · 8.ª generación · 0K9</p><div class="live">Wifi · 192.168.1.42</div></div>
+<div class="grp"><h2>Lectura</h2><div class="reading"><div></div><div><b>Cuaderno de viaje</b><br><span style="color:var(--g8)">Inés Vidal · 64 %</span></div></div></div>
+<div class="grp"><h2>Batería · 78 %</h2><div class="seg"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i class="off"></i><i class="off"></i><i class="off"></i><i class="off"></i></div>
+<h2>Espacio · 2,0 de 3,2 GB libres</h2><div class="seg"><i></i><i></i><i></i><i></i><i></i><i></i><i class="off"></i><i class="off"></i><i class="off"></i><i class="off"></i><i class="off"></i><i class="off"></i><i class="off"></i><i class="off"></i><i class="off"></i><i class="off"></i></div></div>
+<div class="grp"><h2>Sistema</h2><div class="row"><span>Firmware</span><b>5.16.2.1.1</b></div><div class="row"><span>KOReader</span><b>v2026.07.1</b></div><div class="row"><span>Jailbreak</span><b>activo</b></div><div class="row"><span>Autoarranque</span><b>activado</b></div><div class="row"><span>Bloqueo de Amazon</span><b>102 servidores</b></div><div class="row"><span>SSH</span><b>:2222 en línea</b></div><div class="row"><span>Encendido</span><b>6 h 24 min</b></div></div>
+<div class="grp"><button class="tool" style="width:100%;padding:9px;background:var(--g15);color:var(--g0)">Añadir libros</button></div>
+</aside></div></html>

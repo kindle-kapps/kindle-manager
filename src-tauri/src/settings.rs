@@ -297,6 +297,17 @@ const RESTART: &str = r#"
     stop koreader_autostart >/dev/null 2>&1 || true
     start koreader_autostart >/dev/null 2>&1
   else
+    # Lanzado desde KUAL: el koreader.sh anterior sigue vivo un momento tras matar luajit
+    # y devuelve la interfaz de Amazon. Esperar a que termine evita dos instancias.
+    n=20
+    # ps del Kindle no muestra argumentos y el lanzador corre como /var/tmp/koreader.sh: mirar /proc.
+    wrapper() {
+      for c in /proc/[0-9]*/cmdline; do
+        tr '\000' ' ' < "$c" 2>/dev/null | grep -q 'koreader[.]sh' && return 0
+      done
+      return 1
+    }
+    while wrapper && [ "$n" -gt 0 ]; do sleep 1; n=$((n - 1)); done
     nohup /bin/sh /mnt/us/koreader/koreader.sh --kual </dev/null >/dev/null 2>&1 &
   fi
 "#;
@@ -330,6 +341,15 @@ finish() {{
       {restart}
     ) || rc=77
   fi
+  # Limpieza: conserva las 5 transacciones terminadas más recientes y las 10 copias
+  # más recientes de cada ajuste creadas por la app (nombre .bak-AAAAMMDD-HHMMSS-xxxxx).
+  ( cd /mnt/us/.kindle-manager &&
+    ls -dt [0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]*/ 2>/dev/null | tail -n +6 |
+      while read -r d; do [ -f "$d/result" ] && rm -rf "$d"; done
+    for f in /mnt/us/koreader/settings.reader.lua /mnt/us/koreader/settings/gestures.lua; do
+      ls -t "$f".bak-[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]-[0-9][0-9][0-9][0-9][0-9][0-9]-* 2>/dev/null | tail -n +11 |
+        while read -r b; do rm -f "$b"; done
+    done ) || true
   printf '%s\n' "$rc" > "$stage/result"
   sync
   exit "$rc"

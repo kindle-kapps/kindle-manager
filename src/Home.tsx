@@ -1,8 +1,7 @@
-import { BatteryMedium, BookOpen, Cable, ChevronRight, Clock3, Eye, EyeOff, HardDrive, PencilLine, RefreshCw, Thermometer, Wifi } from 'lucide-react';
+import { BatteryMedium, BookOpen, BookPlus, Cable, Images, MonitorSmartphone, ChevronRight, Clock3, Eye, EyeOff, HardDrive, PencilLine, RefreshCw, Thermometer, Wifi } from 'lucide-react';
 import { Kindle } from './Kindle';
 import { formatSize } from './api';
 import type { Preferences, Status } from './types';
-import { Notice } from './ui';
 
 interface Props {
   preferences: Preferences;
@@ -12,24 +11,35 @@ interface Props {
   change: (preferences: Preferences) => void;
   edit: () => void;
   openLibrary: () => void;
+  openScreen: () => void;
+  openManga: () => void;
   openSetup: () => void;
 }
 
-export function Home({ preferences, status, scanning, search, change, edit, openLibrary, openSetup }: Props) {
+export function Home({ preferences, status, scanning, search, change, edit, openLibrary, openScreen, openManga, openSetup }: Props) {
   const connected = status.usb || status.ssh;
   const link = status.usb && status.ssh ? 'USB y wifi' : status.usb ? 'USB' : status.ssh ? 'Wifi' : 'Sin conexión';
   const used = status.total && status.free !== undefined && status.free !== null ? Math.round((1 - status.free / status.total) * 100) : undefined;
   const serial = status.serial && preferences.hide_serial ? status.serial.slice(0, 6) + ' ••••••' : status.serial;
   return <>
     <div className="page-title">
-      <div><h1>Mi Kindle</h1><p>Consulta el estado de tu lector y de KOReader.</p></div>
-      <button className="primary" onClick={search} disabled={scanning}><RefreshCw size={17} className={scanning ? 'spin' : ''}/>{scanning ? 'Buscando…' : 'Buscar mi Kindle'}</button>
+      <div><h1>Mi Kindle</h1><p>{connected ? 'Todo listo. Elige qué quieres hacer o revisa el estado.' : 'Conecta tu Kindle para empezar.'}</p></div>
+      <button className="secondary" onClick={search} disabled={scanning}><RefreshCw size={17} className={scanning ? 'spin' : ''}/>{scanning ? 'Buscando…' : connected ? 'Actualizar estado' : 'Buscar mi Kindle'}</button>
     </div>
+    {connected ? <nav className="quick" aria-label="Acciones rápidas">
+      <button onClick={openLibrary}><BookPlus size={20}/><span><strong>Añadir libros</strong><small>EPUB, PDF, MOBI o carpetas</small></span></button>
+      <button onClick={openManga}><Images size={20}/><span><strong>Convertir manga</strong><small>CBZ y carpetas a 600 × 800</small></span></button>
+      <button onClick={openScreen}><MonitorSmartphone size={20}/><span><strong>Ver la pantalla</strong><small>Lo que muestra el Kindle, en directo</small></span></button>
+    </nav> : <section className="connect-panel" aria-label="Conectar el Kindle">
+      <Cable size={22}/>
+      <div><h2>No encuentro tu Kindle</h2>
+        <ol><li><strong>Por cable:</strong> sal de KOReader desde su menú y conecta un cable USB de datos.</li><li><strong>Por wifi:</strong> en KOReader, abre Ajustes → Red → SSH server y actívalo.</li></ol></div>
+      <button className="primary" onClick={openSetup}>Abrir asistente</button>
+    </section>}
     <div className="dashboard">
       <section className="card device-card" aria-label="Dispositivo">
         <div className="artwork">
           <div className={'connection' + (connected ? ' online' : '')}><span/>{connected ? 'Conectado · ' + link : link}</div>
-          <div className="orbital"><span/><span/><span/></div>
           <Kindle/>
         </div>
         <div className="device-caption">
@@ -56,9 +66,9 @@ export function Home({ preferences, status, scanning, search, change, edit, open
           <dl>
             <div><dt>Firmware</dt><dd>{status.firmware || '—'}</dd></div>
             <div><dt>KOReader</dt><dd>{status.koreader || (status.running ? 'En ejecución' : '—')}</dd></div>
-            <div><dt>Jailbreak</dt><dd><Tag value={status.jailbreak} yes="WinterBreak" no="Sin marcador"/></dd></div>
-            <div><dt>Autoarranque</dt><dd><Tag value={status.autostart} yes="Activado" no="Desactivado"/></dd></div>
-            <div><dt>Bloqueo de Amazon</dt><dd><Tag value={status.amazon_blocks == null ? undefined : status.amazon_blocks > 0} yes={status.amazon_blocks + ' servidores'} no="Desactivado"/></dd></div>
+            <div><dt>Jailbreak</dt><dd><Tag value={status.jailbreak} yes="Activo" no="No detectado" hint="Necesario para KOReader y para que esta app funcione"/></dd></div>
+            <div><dt>Autoarranque</dt><dd><Tag value={status.autostart} yes="Activado" no="Desactivado" hint="KOReader se abre solo al encender el Kindle"/></dd></div>
+            <div><dt>Bloqueo de Amazon</dt><dd><Tag value={status.amazon_blocks == null ? undefined : status.amazon_blocks > 0} yes={status.amazon_blocks + ' servidores'} no="Desactivado" hint="Impide que el Kindle se comunique con Amazon"/></dd></div>
             <div><dt>Servidor SSH</dt><dd><Tag value={status.ssh} yes="En línea" no="Sin conexión"/></dd></div>
           </dl>
         </section>
@@ -74,11 +84,10 @@ export function Home({ preferences, status, scanning, search, change, edit, open
         <button className="secondary reading-link" onClick={openLibrary}>Ir a la biblioteca <ChevronRight size={16}/></button>
       </section>
     </div>
-    {!connected && <div className="connect-tip"><Notice>No veo el Kindle por USB. Si KOReader está abierto, sal desde el menú y vuelve a conectar el cable. Para usar wifi, activa el servidor SSH en KOReader.</Notice><button className="secondary" onClick={openSetup}><Cable size={17}/>Configurar conexión</button></div>}
   </>;
 }
 
-function Tag({ value, yes, no }: {value?: boolean; yes: string; no: string}) {
-  if (value == null) return <>—</>;
-  return <span className={'tag' + (value ? ' enabled' : '')}><i/>{value ? yes : no}</span>;
+function Tag({ value, yes, no, hint }: {value?: boolean; yes: string; no: string; hint?: string}) {
+  if (value == null) return <span className="unknown" title="Conéctate por wifi para comprobarlo">Sin comprobar</span>;
+  return <span className={'tag' + (value ? ' enabled' : '')} title={hint}><i/>{value ? yes : no}</span>;
 }

@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="es"><meta charset="utf-8"><title>A — Colofón</title>
+<!-- Exploración de diseño. Datos de ejemplo, no van a producción. -->
+<style>
+:root{--paper:#f5f3ea;--paper-2:#ebe8dc;--ink:#1c3478;--text:#1b1b19;--muted:#5d5c55;--rule:#1c347833;--danger:#9b2c1f}
+*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--text);font:15px/1.5 "Segoe UI Variable Text","Segoe UI",sans-serif}
+.app{display:grid;grid-template-columns:230px 1fr;min-height:100vh}
+aside{padding:36px 28px;border-right:1px solid var(--rule)}
+.mark{font:700 13px/1 Bahnschrift,sans-serif;letter-spacing:.14em;text-transform:uppercase;color:var(--ink);margin-bottom:44px}
+.mark b{display:block;font-size:30px;letter-spacing:-.02em;text-transform:none;margin-bottom:6px}
+.toc{list-style:none;margin:0;padding:0;font-size:14px}
+.toc li{display:flex;gap:12px;padding:9px 0;border-top:1px solid var(--rule);color:var(--muted)}
+.toc li span{font:600 12px Bahnschrift,sans-serif;color:var(--ink);width:20px}
+.toc li.on{color:var(--text);font-weight:650}.toc li.on span::after{content:" ●"}
+main{padding:40px 56px;max-width:1100px}
+.kicker{font:600 12px Bahnschrift,sans-serif;letter-spacing:.16em;text-transform:uppercase;color:var(--ink)}
+h1{font:600 76px/.9 Bahnschrift,sans-serif;letter-spacing:-.045em;color:var(--ink);margin:10px 0 14px}
+.sub{color:var(--muted);font-size:16px;margin:0 0 36px}.sub b{color:var(--text)}
+.cols{display:grid;grid-template-columns:1fr 1.1fr;gap:56px}
+h2{font:600 12px Bahnschrift,sans-serif;letter-spacing:.16em;text-transform:uppercase;color:var(--ink);border-bottom:2px solid var(--ink);padding-bottom:8px;margin:0 0 18px}
+.book{display:grid;grid-template-columns:120px 1fr;gap:22px}
+.cover{height:168px;background:var(--ink);color:var(--paper);padding:14px 12px;font:600 17px/1.05 Bahnschrift,sans-serif;display:flex;flex-direction:column;justify-content:space-between}
+.cover small{font-size:11px;font-weight:400;letter-spacing:.08em;text-transform:uppercase}
+.book h3{font:600 26px/1.1 Bahnschrift,sans-serif;margin:0 0 4px}.book p{margin:0;color:var(--muted)}
+.meter{margin:22px 0 6px;height:10px;border:1px solid var(--ink);position:relative}.meter i{position:absolute;inset:0 36% 0 0;background:var(--ink)}
+dl{margin:0}dl div{display:flex;align-items:baseline;gap:8px;padding:7px 0}
+dt{color:var(--muted)}dl div::after{content:"";order:2;flex:1;border-bottom:1px dotted #1c347866;transform:translateY(-4px)}
+dd{order:3;margin:0;font:600 14px "Cascadia Mono",Consolas,monospace;color:var(--text)}
+.actions{display:flex;gap:22px;align-items:center;margin-top:34px;border-top:1px solid var(--rule);padding-top:20px}
+.btn{background:var(--ink);color:var(--paper);border:0;padding:11px 18px;font:600 14px "Segoe UI",sans-serif}
+.link{background:none;border:0;color:var(--ink);font:600 14px "Segoe UI",sans-serif;text-decoration:underline;text-underline-offset:4px;padding:0}
+</style>
+<div class="app">
+<aside><div class="mark"><b>Kindle Manager</b>para KOReader</div>
+<ol class="toc"><li class="on"><span>01</span>Mi Kindle</li><li><span>02</span>Pantalla en vivo</li><li><span>03</span>Biblioteca</li><li><span>04</span>Manga y cómics</li><li><span>05</span>Ajustes</li><li><span>06</span>Herramientas</li></ol></aside>
+<main>
+<div class="kicker">Conectado por wifi · 192.168.1.42</div>
+<h1>Mi Kindle</h1>
+<p class="sub"><b>Kindle Basic, 8.ª generación</b> · código 0K9 · encendido hace 6 h 24 min</p>
+<div class="cols">
+<section><h2>Leyendo ahora</h2>
+<div class="book"><div class="cover"><small>Inés Vidal</small>Cuaderno de viaje</div>
+<div><h3>Cuaderno de viaje</h3><p>Inés Vidal</p><div class="meter"><i></i></div><p>64 % leído · capítulo 9 de 14</p></div></div>
+<div class="actions"><button class="btn">Añadir libros</button><button class="link">Ver pantalla en vivo</button></div></section>
+<section><h2>Colofón del dispositivo</h2>
+<dl><div><dt>Batería</dt><dd>78 %</dd></div><div><dt>Espacio libre</dt><dd>2,0 de 3,2 GB</dd></div><div><dt>Firmware</dt><dd>5.16.2.1.1</dd></div><div><dt>KOReader</dt><dd>v2026.07.1</dd></div><div><dt>Jailbreak</dt><dd>activo</dd></div><div><dt>Autoarranque</dt><dd>activado</dd></div><div><dt>Bloqueo de Amazon</dt><dd>102 servidores</dd></div><div><dt>Servidor SSH</dt><dd>en línea · 2222</dd></div></dl></section>
+</div></main></div></html>

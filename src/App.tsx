@@ -107,13 +107,13 @@ export function App() {
       </div>
     </aside>
     <div className="workspace">
-      <header className="topbar"><span>Dispositivo <ChevronRight size={14}/> <strong>{title}</strong></span>
+      <header className="topbar"><span><strong>{preferences.name}</strong>{status.model ? ' · ' + status.model : ''}</span>
         <button className="top-status" onClick={() => setSetup(true)}>{status.ssh ? <Wifi size={16}/> : <Cable size={16}/>}<span>{preferences.mode === 'simulator' ? 'Simulador activo' : status.ssh && status.usb ? 'USB y wifi conectados' : status.ssh ? 'Wifi conectado' : status.usb ? 'USB conectado' : 'Conectar Kindle'}</span><b className={status.usb || status.ssh ? 'on' : ''}/></button>
       </header>
       <main>
         {error && <Notice error>{error}</Notice>}
         {message && <Notice>{message}</Notice>}
-        {page === 'home' ? <Home preferences={preferences} status={status} scanning={scanning} search={() => void update(preferences.mode, true)} change={next => void change(next)} edit={() => setEditing(true)} openLibrary={() => navigate('library')} openSetup={() => setSetup(true)}/>
+        {page === 'home' ? <Home preferences={preferences} status={status} scanning={scanning} search={() => void update(preferences.mode, true)} change={next => void change(next)} edit={() => setEditing(true)} openLibrary={() => navigate('library')} openScreen={() => navigate('screen')} openManga={() => navigate('manga')} openSetup={() => setSetup(true)}/>
           : page === 'screen' ? <Screen mode={preferences.mode} connected={status.ssh} setup={() => setSetup(true)}/>
           : page === 'library' ? <Library mode={preferences.mode} connected={status.usb || status.ssh} setup={() => setSetup(true)}/>
           : page === 'manga' ? <Manga mode={preferences.mode} connected={status.usb || status.ssh}/>

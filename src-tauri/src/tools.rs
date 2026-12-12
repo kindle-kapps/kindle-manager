@@ -95,7 +95,12 @@ finish() {{
   fi
   if [ -e "$tmp" ]; then rm -f "$tmp" || rc=92; fi
   sync || rc=93
-  mntroot ro || rc=94
+  ro=0
+  for try in 1 2 3; do
+    if mntroot ro; then ro=1; break; fi
+    sync; sleep 1
+  done
+  [ "$ro" = 1 ] || rc=94
   awk '$2=="/" {{opts=$4}} END{{if (("," opts ",") !~ /,ro,/) exit 1}}' /proc/mounts || rc=95
   exit "$rc"
 }}
@@ -117,8 +122,17 @@ cmp -s /etc/hosts "$stage/new"
     );
     let runner = format!("{dir}/apply.sh");
     ssh.write(&runner, script.replace('\r', "").as_bytes(), false)?;
-    ssh.exec(&format!("sh -n {0} && sh {0}", remote(&runner)?), 1024, 15)
-        .map_err(|_| fail("No se pudo verificar el cambio en /etc/hosts. Se guardó la copia previa en el Kindle y el script intentó volver a montar el sistema en solo lectura."))?;
+    if ssh.exec(&format!("sh -n {0} && sh {0}", remote(&runner)?), 1024, 25).is_err() {
+        let still_rw = ssh
+            .exec(r#"awk '$2=="/" {print $4}' /proc/mounts"#, 256, 5)
+            .map(|out| !String::from_utf8_lossy(&out).split(',').any(|o| o.trim() == "ro"))
+            .unwrap_or(true);
+        return Err(fail(if still_rw {
+            "No se pudo completar el cambio en /etc/hosts y el sistema del Kindle sigue en modo escritura. Reinicia el Kindle (Ajustes → Reiniciar) para que vuelva a solo lectura. La copia previa está en .kindle-manager del Kindle."
+        } else {
+            "No se pudo verificar el cambio en /etc/hosts. El sistema del Kindle está de nuevo en solo lectura y la copia previa está en .kindle-manager del Kindle."
+        }));
+    }
     let reread = ssh.exec("cat /etc/hosts", 512 * 1024, 5)?;
     if reread != replacement {
         return Err(fail(
@@ -150,7 +164,7 @@ pub async fn set_amazon(
             if let Some(block) = block { return Ok(count_hosts(&block)); }
             let saved = ssh.read(SAVED_BLOCK, 512 * 1024).map_err(|_| fail("El Kindle no conserva un bloque de Amazon previo. Kindle Manager puede volver a activar el bloque después de haberlo desactivado desde esta app."))?;
             let (other, block) = split_hosts(std::str::from_utf8(&saved)?)?;
-            let block = block.filter(|s| other.trim().is_empty() && count_hosts(s) > 0).ok_or_else(|| fail("La copia del bloqueo de Amazon no es válida."))?;
+            let block = block.filter(|s| other.trim().is_empty() && count_hosts(s) > 0 && safe_block(s)).ok_or_else(|| fail("La copia del bloqueo de Amazon no es válida."))?;
             outside.push_str(&block);
             root_hosts(&ssh, &current, outside.as_bytes())?;
             Ok(count_hosts(&block))
@@ -468,7 +482,40 @@ fn restore(app: &App, mode: Mode, source: &Path, work: &Work) -> Result<()> {
             return Err(error);
         }
     }
+    keep_originals(app, staged, &entries);
     Ok(())
+}
+
+/// Tras restaurar bien, guarda en el PC los archivos que se sobrescribieron
+/// (copias-previas/<fecha>/, con un mapa nombre → ruta) por si el ZIP era el equivocado.
+/// Conserva las 5 más recientes.
+fn keep_originals(app: &App, staged: tempfile::TempDir, entries: &[Restore]) {
+    if entries.iter().all(|entry| entry.old.is_none()) {
+        return;
+    }
+    let root = app.data.join("copias-previas");
+    let target = root.join(crate::settings::stamp());
+    let map = entries
+        .iter()
+        .filter_map(|entry| Some(format!("{}\t{}", entry.old.as_ref()?.file_name()?.to_str()?, entry.path)))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let kept = staged.keep();
+    for entry in fs::read_dir(&kept).into_iter().flatten().flatten() {
+        if entry.file_name().to_string_lossy().starts_with("new-") {
+            let _ = fs::remove_file(entry.path());
+        }
+    }
+    if fs::create_dir_all(&root).is_err() || fs::rename(&kept, &target).is_err() {
+        let _ = fs::remove_dir_all(&kept);
+        return;
+    }
+    let _ = fs::write(target.join("recuperacion.txt"), map);
+    let mut old: Vec<_> = fs::read_dir(&root).into_iter().flatten().flatten().map(|e| e.path()).collect();
+    old.sort();
+    while old.len() > 5 {
+        let _ = fs::remove_dir_all(old.remove(0));
+    }
 }
 
 #[tauri::command]
@@ -882,5 +929,37 @@ mod tests {
         assert_eq!(outside, "127.0.0.1 localhost\n::1 localhost\n");
         assert_eq!(count_hosts(&block.unwrap()), 2);
         assert!(split_hosts("# BEGIN amazon-block\n0.0.0.0 example").is_err());
+    }
+}
+
+/// El bloque guardado vive en /mnt/us (escribible por USB): antes de copiarlo a /etc/hosts
+/// como root, solo se aceptan comentarios y líneas "0.0.0.0|127.0.0.1 host [host…]".
+fn safe_block(block: &str) -> bool {
+    block.lines().map(str::trim).all(|line| {
+        if line.is_empty() || line.starts_with('#') {
+            return true;
+        }
+        let mut parts = line.split_whitespace();
+        matches!(parts.next(), Some("0.0.0.0" | "127.0.0.1"))
+            && parts.clone().next().is_some()
+            && parts.all(|host| {
+                host.len() <= 253
+                    && host.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-')
+            })
+    })
+}
+
+#[cfg(test)]
+mod safe_block_tests {
+    use super::safe_block;
+    #[test]
+    fn accepts_hosts_and_comments() {
+        assert!(safe_block("# BEGIN amazon-block\n0.0.0.0 a.amazon.com b.amazon.com\n# END amazon-block\n"));
+    }
+    #[test]
+    fn rejects_other_lines() {
+        assert!(!safe_block("0.0.0.0 a.amazon.com\n192.168.1.5 github.com\n"));
+        assert!(!safe_block("0.0.0.0 a.amazon.com; rm -rf /\n"));
+        assert!(!safe_block("0.0.0.0\n"));
     }
 }

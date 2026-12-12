@@ -14,7 +14,7 @@ const confirmations: Record<Confirm, [string, string, string]> = {
   'amazon-off': ['Quitar bloqueo de Amazon', 'Los servidores del bloque volverán a ser accesibles. Se guardará una copia de /etc/hosts y la lista bloqueada.', 'Quitar bloqueo'],
   'restart-reader': ['Reiniciar KOReader', 'KOReader se cerrará temporalmente. Podrías perder la página actual si todavía no estaba guardada.', 'Reiniciar KOReader'],
   'restart-device': ['Reiniciar el Kindle', 'La conexión se interrumpirá mientras el Kindle se reinicia. Comprueba después que SSH sigue activo.', 'Reiniciar Kindle'],
-  restore: ['Restaurar una copia ZIP', 'Los ajustes, metadatos de lectura y parches que coincidan se reemplazarán. Esta operación necesita que KOReader esté cerrado y el Kindle conectado por USB.', 'Restaurar copia'],
+  restore: ['Restaurar una copia ZIP', 'Los ajustes, metadatos de lectura y parches que coincidan se reemplazarán. Los parches se ejecutan dentro de KOReader: restaura solo copias tuyas o de confianza. Los archivos sustituidos se guardan en el PC. Necesita KOReader cerrado y el Kindle conectado por USB.', 'Restaurar copia'],
 };
 
 function duration(seconds: number) {

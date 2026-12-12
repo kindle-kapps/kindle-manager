@@ -326,6 +326,9 @@ async fn setup_key(app: Shared<'_>, mode: Mode, relink: bool) -> std::result::Re
         let usb = device::find_usb()
             .ok_or_else(|| fail("Conecta el Kindle por USB después de salir de KOReader."))?;
         device::install_key(&Local { root: usb.root }, &device::key_path()?)?;
+        if let Some(serial) = usb.serial.as_deref() {
+            write_local(&app.data.join("kindle-serial"), serial.as_bytes(), true)?;
+        }
         if relink {
             let pin = app.data.join("kindle-host-key");
             if pin.exists() {

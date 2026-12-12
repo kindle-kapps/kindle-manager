@@ -67,3 +67,11 @@ Tauri genera `src-tauri/target/release/kindle-manager.exe` con la configuración
 ### Verificación en Windows
 
 Se comprobó la detección por wifi del Kindle Basic 0K9 y la captura en vivo de 600 × 800 en la aplicación de Windows. Las pruebas automatizadas cubren modelos, framebuffer, manga, Lua y los flujos de copia, restauración, notas y estadísticas del simulador. Queda por medir la frecuencia de captura por wifi y comprobar en hardware la instalación de la clave por USB, la reapertura de KOReader al editar ajustes y los cambios de sistema. El control remoto táctil opcional queda fuera de esta versión.
+
+## Seguridad
+
+La clave `kindle_ed25519` que crea la app **no tiene contraseña** y da acceso `root` al Kindle por wifi. Guárdala solo en tu PC y apaga el servidor SSH de KOReader cuando no lo uses.
+
+## Licencia
+
+[MIT](LICENSE).

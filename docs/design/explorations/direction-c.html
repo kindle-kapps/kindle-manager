@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="es"><meta charset="utf-8"><title>C — Estante nocturno</title>
+<!-- Exploración de diseño. Datos de ejemplo, no van a producción. -->
+<style>
+:root{--wall:#17130f;--wood:#241d16;--wood-2:#2f261d;--lamp:#e3a64f;--text:#f1e9dc;--muted:#b3a693;--line:#3a3026}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse 60% 50% at 30% 0,#2a2117,var(--wall));color:var(--text);font:14px/1.5 "Segoe UI Variable Text","Segoe UI",sans-serif;min-height:100vh}
+header{display:flex;align-items:center;gap:28px;padding:16px 40px;border-bottom:1px solid var(--line)}
+header b{font:600 20px "Sitka Heading",Georgia,serif;margin-right:18px}
+header nav{display:flex;gap:4px}header nav a{padding:6px 12px;color:var(--muted);text-decoration:none;border-radius:999px}header nav a.on{background:var(--wood-2);color:var(--text)}
+.slip{margin-left:auto;display:flex;gap:18px;font-size:12px;color:var(--muted);font-variant:small-caps;letter-spacing:.04em}.slip strong{color:var(--text);font-weight:600}
+main{padding:36px 40px;max-width:1240px}
+.now{display:grid;grid-template-columns:200px 1fr;gap:36px;align-items:end;margin-bottom:44px}
+.big{height:280px;border-radius:3px 8px 8px 3px;background:linear-gradient(90deg,#00000055 0 6px,transparent 6px),#6b3b2a;padding:22px 18px;display:flex;flex-direction:column;justify-content:space-between;box-shadow:0 24px 40px #0009;font:600 26px/1.05 "Sitka Heading",Georgia,serif}
+.big small{font:12px "Segoe UI",sans-serif;opacity:.8}
+.eyebrow{color:var(--lamp);font-size:12px;letter-spacing:.12em;text-transform:uppercase;font-weight:600}
+h1{font:500 54px/1 "Sitka Display",Georgia,serif;margin:8px 0 6px}
+.by{color:var(--muted);font-size:16px;margin:0 0 22px}
+.prog{display:flex;align-items:center;gap:14px;color:var(--muted)}.prog div{width:320px;height:4px;background:var(--line);border-radius:2px}.prog i{display:block;height:100%;width:64%;background:var(--lamp);border-radius:2px}
+.btns{display:flex;gap:10px;margin-top:24px}
+.btn{background:var(--lamp);color:#22170a;border:0;border-radius:999px;padding:10px 18px;font-weight:650}
+.ghost{background:none;border:1px solid var(--line);color:var(--text);border-radius:999px;padding:10px 18px}
+h2{font:500 22px "Sitka Heading",Georgia,serif;margin:0 0 14px;display:flex;justify-content:space-between;align-items:baseline}h2 span{font:13px "Segoe UI",sans-serif;color:var(--muted)}
+.shelf{display:flex;gap:14px;align-items:flex-end;padding:0 16px 0;border-bottom:10px solid var(--wood-2);box-shadow:0 12px 20px -10px #000}
+.b{width:96px;border-radius:2px 5px 5px 2px;padding:10px 8px;font:600 13px/1.1 "Sitka Small",Georgia,serif;color:#f6eee2;display:flex;align-items:flex-end;box-shadow:inset 4px 0 0 #0004}
+.spec{margin-top:40px;border:1px solid var(--line);border-radius:10px;padding:14px 18px;display:flex;gap:28px;flex-wrap:wrap;font-size:13px;color:var(--muted)}.spec b{color:var(--text);font-weight:600}
+</style>
+<header><b>Kindle Manager</b><nav><a class="on">Inicio</a><a>Biblioteca</a><a>Manga</a><a>Pantalla</a><a>Ajustes</a><a>Herramientas</a></nav>
+<div class="slip"><span>Mi Kindle</span><span>batería <strong>78 %</strong></span><span>libres <strong>2,0 GB</strong></span><span>wifi <strong>conectado</strong></span></div></header>
+<main>
+<section class="now"><div class="big"><small>Inés Vidal</small>Cuaderno de viaje</div>
+<div><div class="eyebrow">Leyendo ahora en Mi Kindle</div><h1>Cuaderno de viaje</h1><p class="by">Inés Vidal · capítulo 9 de 14</p>
+<div class="prog"><div><i></i></div>64 % leído</div>
+<div class="btns"><button class="btn">Añadir libros</button><button class="ghost">Ver pantalla en vivo</button></div></div></section>
+<h2>Añadidos hace poco <span>Biblioteca · 14 libros, 10 tomos de manga</span></h2>
+<div class="shelf">
+<div class="b" style="height:150px;background:#3f5a4a">El jardín de invierno</div><div class="b" style="height:170px;background:#2e3f63">Mareas</div><div class="b" style="height:140px;background:#6b5a2a">Atlas menor</div><div class="b" style="height:176px;background:#5a2e3f">Tomo 01</div><div class="b" style="height:176px;background:#5a2e3f">Tomo 02</div><div class="b" style="height:176px;background:#5a2e3f">Tomo 03</div><div class="b" style="height:158px;background:#45403a">La casa de los relojes</div><div class="b" style="height:148px;background:#2f5552">Notas de campo</div></div>
+<div class="spec"><span>Kindle Basic · 8.ª gen · <b>0K9</b></span><span>Firmware <b>5.16.2.1.1</b></span><span>KOReader <b>v2026.07.1</b></span><span>Jailbreak <b>activo</b></span><span>Autoarranque <b>activado</b></span><span>Amazon <b>bloqueado (102)</b></span><span>SSH <b>en línea</b></span></div>
+</main></html>

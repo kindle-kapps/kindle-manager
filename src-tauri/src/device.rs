@@ -466,10 +466,21 @@ impl Ssh {
         };
         if expected.is_none() {
             let identity = ssh.exec("test -d /mnt/us/koreader && cat /proc/usid", 100, 3)?;
-            if Model::from_serial(String::from_utf8_lossy(&identity).trim()).is_none() {
+            let usid = String::from_utf8_lossy(&identity).trim().to_owned();
+            if Model::from_serial(&usid).is_none() {
                 return Err(fail(
                     "El servidor SSH no se identificó como un Kindle con KOReader.",
                 ));
+            }
+            // Primer emparejamiento: la serie que da el Kindle por SSH debe coincidir con la
+            // que se leyó por USB al instalar la clave. Así otro equipo de la red no puede
+            // hacerse pasar por el Kindle respondiendo con una serie inventada.
+            if let Ok(paired) = fs::read_to_string(pin.with_file_name("kindle-serial")) {
+                if normalize_serial(&paired) != normalize_serial(&usid) {
+                    return Err(fail(
+                        "Este equipo no es el Kindle vinculado por USB. Comprueba la IP o vuelve a vincularlo con el cable.",
+                    ));
+                }
             }
             let fingerprint = observed
                 .lock()
@@ -859,4 +870,8 @@ mod tests {
         );
         assert!(Model::from_serial("G000K9…").is_none());
     }
+}
+
+fn normalize_serial(value: &str) -> String {
+    value.chars().filter(|c| c.is_ascii_alphanumeric()).collect::<String>().to_ascii_uppercase()
 }
