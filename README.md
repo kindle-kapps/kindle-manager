@@ -2,16 +2,16 @@
 
 Aplicación de escritorio en español para Windows 11 de 64 bits. Gestiona un Kindle con KOReader por USB o por wifi. La captura en vivo está preparada para el Kindle Basic de 8.ª generación, incluido el código de serie `0K9`.
 
-## Instalar y empezar
+## Abrir y empezar
 
-1. Abre [Kindle Manager Setup.exe](release/Kindle%20Manager%20Setup.exe) y sigue el instalador en español. Al terminar, abre **Kindle Manager** desde Inicio.
+1. Abre [Kindle Manager.exe](release/Kindle%20Manager.exe) con doble clic. Puedes usarlo directamente desde la carpeta donde lo guardes.
 2. Para explorar la aplicación sin conectar el lector, elige **Simulador** en el selector de modo de la barra lateral.
 3. Para vincular el Kindle, elige **Dispositivo** y abre **Asistente de conexión**.
 4. Sal de KOReader desde su propio menú y conecta un cable USB de datos. Pulsa **Instalar clave por USB**. Kindle Manager utiliza la clave ed25519 existente de tu perfil de Windows o crea una nueva y copia la parte pública al Kindle.
 5. Desconecta el cable, abre KOReader y activa **Ajustes → Red → SSH server**. Comprueba que el PC y el Kindle estén en la misma red wifi y pulsa **Probar conexión**.
 6. La app recuerda la IP y comprueba la identidad SSH del Kindle en conexiones posteriores. Si la identidad cambia después de reinstalar KOReader, vuelve a vincularlo desde el asistente con el cable USB conectado.
 
-WebView2 es el entorno de ejecución que usa Tauri en Windows. El instalador comprueba su disponibilidad. La aplicación no requiere Python. Para abrir CBR hace falta UnRAR o WinRAR en Windows. [Requisitos de Tauri para Windows](https://v2.tauri.app/start/prerequisites/).
+La aplicación usa el entorno de ejecución WebView2 de Windows. Para abrir CBR hace falta UnRAR o WinRAR. [Requisitos de Tauri para Windows](https://v2.tauri.app/start/prerequisites/).
 
 ## Probar cada fase
 
@@ -23,7 +23,7 @@ WebView2 es el entorno de ejecución que usa Tauri en Windows. El instalador com
 | 4 · Manga | Selecciona un CBZ o una carpeta de imágenes, activa la división de páginas dobles y pulsa **Vista previa**. Guarda un CBZ en el PC o conviértelo y envíalo a la biblioteca. La cola procesa varios tomos en paralelo. |
 | 5 · Ajustes | Modifica una opción de lectura, revisa el resumen y guarda. Abre **Copias** para restaurar los valores anteriores. En el Kindle real, guardar ajustes reinicia KOReader. Reactiva su servidor SSH si queda apagado al abrir de nuevo. |
 | 6 · Herramientas | En el simulador, crea y restaura un ZIP, exporta los subrayados de muestra y abre los gráficos de lectura. Para restaurar un ZIP en el Kindle real, cierra KOReader y usa USB. Para cambiar el bloqueo de Amazon, el Kindle debe estar conectado por SSH. |
-| 7 · Instalador | Instala el ejecutable de `release`, abre la app desde Inicio y recorre las secciones con **Simulador** activo. |
+| 7 · Ejecutable | Abre `Kindle Manager.exe` en la carpeta `release` y recorre las secciones con **Simulador** activo. |
 
 El simulador guarda sus propios datos en el perfil local de la aplicación. Incluye una lectura con notas, ajustes Lua, archivos de ejemplo, estadísticas y un framebuffer de muestra. Las acciones realizadas en el simulador operan sobre esos datos.
 
@@ -59,10 +59,10 @@ npm ci
 npm run build
 cargo test --manifest-path src-tauri/Cargo.toml
 npm run tauri dev
-npm run tauri build -- --bundles nsis
+npm run tauri build -- --no-bundle
 ```
 
-Tauri genera el instalador en `src-tauri/target/release/bundle/nsis/`. [Empaquetado de Tauri para Windows](https://v2.tauri.app/distribute/windows-installer/).
+Tauri genera `src-tauri/target/release/kindle-manager.exe` con la configuración de compilación predeterminada. [Compilar sin instalador con Tauri](https://v2.tauri.app/distribute/).
 
 ### Verificación en Windows
 
