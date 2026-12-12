@@ -4,6 +4,7 @@ mod device;
 mod jobs;
 mod library;
 mod lua;
+mod manga;
 mod screen;
 mod status;
 
@@ -206,7 +207,8 @@ fn main() {
         .invoke_handler(tauri::generate_handler![get_preferences, save_preferences, device_status, setup_key,
             screen::live_frame, screen::save_frame, screen::refresh_eink,
             jobs::list_jobs, jobs::cancel_job, jobs::retry_job, library::list_library,
-            library::library_folder, library::move_item, library::remove_items, library::upload_files, library::book_cover])
+            library::library_folder, library::move_item, library::remove_items, library::upload_files, library::book_cover,
+            manga::manga_preview, manga::manga_convert])
         .run(tauri::generate_context!())
         .expect("No se pudo iniciar Kindle Manager");
 }

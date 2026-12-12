@@ -164,7 +164,7 @@ pub async fn remove_items(app: Shared<'_>, mode: Mode, paths: Vec<String>, backu
             let base = tempfile::Builder::new().prefix("Kindle-borrados-").tempdir_in(destination)?;
             let pc = LocalBackup(base.path());
             for item in &entries { pc.copy(device.as_ref(), item)?; }
-            base.keep();
+            let _backup_path = base.keep();
         }
         entries.sort_by(|a, b| b.path.matches('/').count().cmp(&a.path.matches('/').count()).then_with(|| a.path.cmp(&b.path)));
         entries.dedup_by(|a, b| a.path == b.path);
