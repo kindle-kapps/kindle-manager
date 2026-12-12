@@ -6,6 +6,7 @@ import { Screen } from './Screen';
 import { Library } from './Library';
 import { Manga } from './Manga';
 import { Settings } from './Settings';
+import { Tools } from './Tools';
 import { Modal, Notice } from './ui';
 import type { Mode, Page, Preferences, Status } from './types';
 
@@ -57,6 +58,7 @@ export function App() {
       return false;
     } finally { if (scan) setScanning(false); else busy.current = false; }
   }, []);
+  const refreshStatus = useCallback(() => { void update(mode.current); }, [update]);
 
   useEffect(() => {
     if (!ready) return;
@@ -116,7 +118,7 @@ export function App() {
           : page === 'library' ? <Library mode={preferences.mode} connected={status.usb || status.ssh} setup={() => setSetup(true)}/>
           : page === 'manga' ? <Manga mode={preferences.mode} connected={status.usb || status.ssh}/>
           : page === 'settings' ? <Settings mode={preferences.mode} connected={status.usb || status.ssh} ssh={status.ssh} setup={() => setSetup(true)}/>
-          : <div className="page-title"><div><h1>{title}</h1></div></div>}
+          : <Tools mode={preferences.mode} status={status} setup={() => setSetup(true)} changed={refreshStatus}/>}
       </main>
     </div>
     {editing && <Modal title="Cambiar nombre" close={() => setEditing(false)}><form className="flow" onSubmit={saveName}><label>Nombre del dispositivo<input name="name" required maxLength={50} defaultValue={preferences.name} autoFocus/></label><div className="actions"><button type="button" className="secondary" onClick={() => setEditing(false)}>Cancelar</button><button className="primary">Guardar nombre</button></div></form></Modal>}

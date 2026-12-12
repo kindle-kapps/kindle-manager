@@ -11,7 +11,7 @@ pub fn image(path: &str) -> bool { IMAGES.contains(&ext(path).as_str()) }
 pub fn protected(path: &str) -> bool {
     path.split('/').any(|part| {
         let name = part.to_ascii_lowercase();
-        [".kfx", ".azw", ".kfx.sdr", ".azw.sdr"].iter().any(|suffix| name.ends_with(suffix))
+        [".kfx", ".azw", ".kfx.sdr", ".azw.sdr", "metadata.kfx.lua", "metadata.azw.lua"].iter().any(|suffix| name.ends_with(suffix))
             || (name.starts_with("update") && name.ends_with(".bin"))
     })
 }
