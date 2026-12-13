@@ -56,6 +56,10 @@ Las [notas de diseño](docs/design/) están en español.
 
 Amplía los códigos de `Model::from_serial` en [device.rs](src-tauri/src/device.rs). Para las series recientes, usa el código de tres caracteres que empieza en el índice 3. Comprueba `G000K9…` con el código `0K9` como referencia. Las series que empiezan por `B` o `9` usan un código anterior de dos caracteres. Si añades captura para otro modelo, verifica por separado la resolución, profundidad de color y stride antes de habilitarla. [Códigos de KOReader](https://github.com/koreader/koreader/blob/master/frontend/device/kindle/device.lua), [tabla de KindleTool](https://github.com/NiLuJe/KindleTool/blob/master/KindleTool/kindle_tool.h).
 
+### Tienda de apps para KOReader
+
+La pestaña Herramientas instala el lanzador Apps (`kapps.koplugin`, de [koreader-apps](https://github.com/u0f/koreader-apps)) incluido en `src-tauri/resources/kapps.koplugin` e incrustado por `store.rs`. El plugin se actualiza solo e instala otras apps desde GitHub. Para refrescar la copia incluida, ejecuta `node scripts/sync-store.mjs`; comprueba los tamaños con `apps.json`.
+
 ### Compilar y ejecutar las pruebas
 
 Para desarrollar se necesitan Node.js, Rust para Windows con MSVC y las herramientas de compilación de C++ de Visual Studio. Ejecuta estos comandos desde la carpeta del proyecto.

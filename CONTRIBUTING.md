@@ -22,6 +22,10 @@ After building, copy `src-tauri/target/release/kindle-manager.exe` to the folder
 
 Run `npm run build` from the repository root and `cargo test` from `src-tauri`. The build checks translation keys, interpolation placeholders, and Rust error code coverage. Run `npm run check:i18n` to check translations on their own.
 
+## Refresh the bundled app store
+
+Run `node scripts/sync-store.mjs` to download the latest `kapps.koplugin` launcher files into `src-tauri/resources/kapps.koplugin`. If the file list changes, update `FILES` in [store.rs](src-tauri/src/store.rs).
+
 ## Add a language
 
 1. Copy [src/i18n/en.ts](src/i18n/en.ts) to a dictionary for the new language. Type the new dictionary as `typeof en` so TypeScript checks every key.

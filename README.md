@@ -56,6 +56,10 @@ The simulator stores its data in the app's local profile. It includes a book wit
 
 Extend the codes in `Model::from_serial` in [device.rs](src-tauri/src/device.rs). For recent serial numbers, use the three-character code starting at index 3. Check `G000K9…` with code `0K9` as a reference. Serials that start with `B` or `9` use an older two-character code. If you add screen capture for a different model, verify its resolution, color depth, and stride separately before enabling it. [KOReader model codes](https://github.com/koreader/koreader/blob/master/frontend/device/kindle/device.lua), [KindleTool model table](https://github.com/NiLuJe/KindleTool/blob/master/KindleTool/kindle_tool.h).
 
+### App store for KOReader
+
+The Tools tab installs the Apps launcher (`kapps.koplugin`, from [koreader-apps](https://github.com/u0f/koreader-apps)) bundled in `src-tauri/resources/kapps.koplugin` and embedded by `store.rs`. The plugin updates itself and installs other apps from GitHub. To refresh the bundled copy, run `node scripts/sync-store.mjs`; it checks file sizes against `apps.json`.
+
 ### Build and run tests
 
 Development requires Node.js, Rust for Windows with MSVC, and the Visual Studio C++ Build Tools. Run these commands from the project directory.

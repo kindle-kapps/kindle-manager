@@ -35,6 +35,7 @@ pub enum JobLabel {
     RestoreZip,
     Backup,
     ExportNotes,
+    InstallStore,
 }
 
 #[derive(Clone, Serialize)]

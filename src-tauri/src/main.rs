@@ -10,6 +10,7 @@ mod messages;
 mod screen;
 mod settings;
 mod status;
+mod store;
 mod tools;
 
 use base64::{engine::general_purpose::STANDARD, Engine};
@@ -399,7 +400,9 @@ fn main() {
             tools::restart_device,
             tools::archive_koreader,
             tools::export_notes,
-            tools::reading_stats
+            tools::reading_stats,
+            store::store_status,
+            store::install_store
         ])
         .run(tauri::generate_context!())
         .expect("Could not start Kindle Manager");

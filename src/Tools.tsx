@@ -1,9 +1,9 @@
 import { useT, toFailure, type Failure, type Key, type Message } from './i18n';
-import { useState } from 'react';
-import { Archive, BarChart3, BookMarked, Cable, Clock3, FileArchive, Flame, KeyRound, Power, RefreshCw, Shield, Wifi } from 'lucide-react';
-import { call, chooseFiles, chooseFolder, chooseSave } from './api';
+import { useEffect, useRef, useState } from 'react';
+import { Archive, BarChart3, BookMarked, Cable, Clock3, FileArchive, Flame, KeyRound, Package, Power, RefreshCw, Shield, Wifi } from 'lucide-react';
+import { call, installStore, storeStatus, chooseFiles, chooseFolder, chooseSave } from './api';
 import { Jobs } from './Jobs';
-import type { Mode, ReadingStats, Status } from './types';
+import type { Mode, ReadingStats, Status, StoreStatus } from './types';
 import { Busy, Modal, Notice } from './ui';
 
 type Confirm = 'auto-on' | 'auto-off' | 'amazon-on' | 'amazon-off' | 'restart-reader' | 'restart-device' | 'restore';
@@ -30,6 +30,9 @@ export function Tools({ mode, status, setup, changed }: { mode: Mode; status: St
   const [refresh, setRefresh] = useState(0);
   const [metric, setMetric] = useState<'pages' | 'seconds'>('pages');
   const [range, setRange] = useState(14);
+  const [store, setStore] = useState<StoreStatus>();
+  const [storeDone, setStoreDone] = useState(false);
+  const installing = useRef(false);
   const sim = mode === 'simulator';
   const connected = status.usb || status.ssh;
   const wifi = status.ssh;
@@ -65,6 +68,22 @@ export function Tools({ mode, status, setup, changed }: { mode: Mode; status: St
     });
   }
 
+  function loadStore() {
+    if (!connected && !sim) { setStore(undefined); return; }
+    storeStatus(mode).then(result => {
+      setStore(result);
+      if (installing.current && result.installed && !older(result.installed, result.bundled)) { installing.current = false; setStoreDone(true); }
+    }).catch(() => setStore(undefined));
+  }
+  useEffect(loadStore, [mode, connected]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  function installApps() {
+    installing.current = true; setStoreDone(false);
+    void perform('installingStore', async () => { await installStore(mode); setRefresh(previous => previous + 1); });
+  }
+
+  function jobsFinished() { loadStore(); changed(); }
+
   function backup() {
     void perform('selectingDestination', async () => {
       const date = new Intl.DateTimeFormat('sv-SE', { dateStyle: 'short' }).format(new Date());
@@ -99,12 +118,14 @@ export function Tools({ mode, status, setup, changed }: { mode: Mode; status: St
     void perform('readingStats', async () => setStats(await call<ReadingStats>('reading_stats', { mode })));
   }
 
+  const storeState = !store ? '' : !store.installed ? t('storeNotInstalled') : store.installed === store.bundled ? t('storeUpToDate', { version: store.installed }) : !older(store.installed, store.bundled) ? t('storeInstalled', { version: store.installed }) : t('storeUpdateAvailable', { from: store.installed, to: store.bundled });
   const days = stats ? recentDays(stats, range) : [];
   const max = Math.max(1, ...days.map(day => day[metric]));
   return <>
     <div className="page-title"><div><h1>{t('tools')}</h1><p>{t('toolsDescription')}</p></div></div>
     {!confirm && error && <Notice error>{t.error(error)}</Notice>}
     {message && <Notice>{t.text(message)}</Notice>}
+    {storeDone && <Notice>{t(wifi || sim ? 'storeInstalledRestart' : 'storeInstalledUsb')}{(wifi || sim) && <> <button className="secondary" disabled={!!event || (!wifi && !sim)} onClick={() => setConfirm('restart-reader')}>{t('restartKOReader')}</button></>}</Notice>}
     {!connected && <Notice>{t('toolsConnectionHint')}</Notice>}
     <div className="subgrid tools-grid">
       <section className="card card-body flow"><h2 className="inline"><Archive size={19}/>{t('koreaderBackups')}</h2><p>{t('backupContents')}</p>
@@ -120,6 +141,10 @@ export function Tools({ mode, status, setup, changed }: { mode: Mode; status: St
         <div className="asset-row"><div><strong>{t('amazonBlock')}</strong><small>{status.amazon_blocks == null ? t('verifyWithSsh') : amazon ? t.plural('blockedServerCount', amazon) : t('disabled')}</small></div>
           <button className="secondary" disabled={!wifi || !!event} onClick={() => setConfirm(amazon ? 'amazon-off' : 'amazon-on')}>{amazon ? t('removeBlock') : t('enableBlock')}</button></div>
         <p>{t('unblockBeforeJailbreak')}</p>
+      </section>
+      <section className="card card-body flow"><h2 className="inline"><Package size={19}/>{t('storeTitle')}</h2><p>{t('storeDescription')}</p>
+        <div className="asset-row"><div><strong>{storeState}</strong></div>
+          <button className="primary" disabled={(!connected && !sim) || !!event || !store || (!!store.installed && !older(store.installed, store.bundled))} onClick={installApps}>{t(store?.installed ? 'updateStore' : 'installStore')}</button></div>
       </section>
       <section className="card card-body flow"><h2 className="inline"><Wifi size={19}/>{t('connectionAndRestart')}</h2><p>{t('publicKeyHint')}</p>
         <div className="inline"><button className="secondary" onClick={setup}><KeyRound size={16}/>{t('manageSshKey')}</button><button className="secondary" disabled={!wifi || !!event} onClick={() => setConfirm('restart-reader')}><RefreshCw size={16}/>{t('restartKOReader')}</button><button className="secondary" disabled={!wifi || !!event} onClick={() => setConfirm('restart-device')}><Power size={16}/>{t('restartKindle')}</button></div>
@@ -150,7 +175,7 @@ export function Tools({ mode, status, setup, changed }: { mode: Mode; status: St
         {stats.books.length ? stats.books.map((book, index) => <div className="asset-row" key={index}><span>{book.title ?? t('untitledBook')}</span><strong>{t.duration(Math.round(book.seconds / 60) * 60)}</strong></div>) : <p>{t('noRecordedReading')}</p>}
       </>}
     </section>}
-    <Jobs mode={mode} refresh={refresh} finished={changed}/>
+    <Jobs mode={mode} refresh={refresh} finished={jobsFinished}/>
     {action && <Modal title={t(action[0])} close={() => { if (!event) { setConfirm(undefined); setError(undefined); } }}>
       <p>{t(action[1])}</p>{error && <Notice error>{t.error(error)}</Notice>}
       <div className="actions"><button className="secondary" disabled={!!event} onClick={() => { setConfirm(undefined); setError(undefined); }}>{t('cancel')}</button><button className="primary" disabled={!!event} onClick={runConfirm}>{event ? t(event) + '…' : t(action[2])}</button></div>
@@ -167,4 +192,14 @@ function recentDays(stats: ReadingStats, range: number) {
     const key = formatter.format(date);
     return recorded.get(key) || { date: key, pages: 0, seconds: 0 };
   });
+}
+
+// The plugin updates itself from GitHub, so the device may be ahead of the bundled copy.
+function older(a: string, b: string) {
+  const x = a.split('.').map(Number), y = b.split('.').map(Number);
+  for (let i = 0; i < Math.max(x.length, y.length); i++) {
+    const d = (x[i] || 0) - (y[i] || 0);
+    if (d) return d < 0;
+  }
+  return false;
 }

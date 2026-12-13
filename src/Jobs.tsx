@@ -17,6 +17,7 @@ function jobLabel(label: JobLabel, t: ReturnType<typeof useT>) {
     case 'restore_zip': return t('jobRestoreZip');
     case 'backup': return t('jobBackup');
     case 'export_notes': return t('jobExportNotes');
+    case 'install_store': return t('jobInstallStore');
     case 'upload': return t('jobUpload', { folder: label.folder });
     case 'manga': return t('jobManga', { title: label.title });
   }

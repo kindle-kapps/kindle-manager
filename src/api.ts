@@ -1,6 +1,6 @@
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { open, save } from '@tauri-apps/plugin-dialog';
-import type { Language, Preferences, Status } from './types';
+import type { Language, Mode, Preferences, Status, StoreStatus } from './types';
 
 export const desktop = isTauri();
 
@@ -49,3 +49,6 @@ export async function chooseFolder(): Promise<string | null> {
 export async function chooseSave(name: string, extension: string): Promise<string | null> {
   return desktop ? save({ defaultPath: name, filters: [{ name: extension.toUpperCase(), extensions: [extension] }] }) : null;
 }
+
+export const storeStatus = (mode: Mode) => call<StoreStatus>('store_status', { mode });
+export const installStore = (mode: Mode) => call<string>('install_store', { mode });

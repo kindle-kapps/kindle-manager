@@ -52,7 +52,7 @@ export interface Entry {
 
 export type JobLabel =
   | { kind: 'library_deletion' | 'save_settings' | 'restore_settings' | 'upload_patches' | 'upload_fonts' }
-  | { kind: 'restart_kindle' | 'restart_reader' | 'restore_zip' | 'backup' | 'export_notes' }
+  | { kind: 'restart_kindle' | 'restart_reader' | 'restore_zip' | 'backup' | 'export_notes' | 'install_store' }
   | { kind: 'upload'; folder: string }
   | { kind: 'manga'; title: string };
 
@@ -93,3 +93,5 @@ export interface ReadingStats {
   streak: number;
   longest: number;
 }
+
+export interface StoreStatus { installed: string | null; bundled: string }
