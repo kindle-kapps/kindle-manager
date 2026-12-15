@@ -8,12 +8,15 @@ import { Library } from './Library';
 import { Manga } from './Manga';
 import { Settings } from './Settings';
 import { Tools } from './Tools';
+import { KApps } from './KApps';
+import { LayoutGrid } from 'lucide-react';
 import { Modal, Notice } from './ui';
 import type { Language, Mode, Page, Preferences, Status } from './types';
 
 const pages = [
   { id: 'home', title: 'home', icon: PanelsTopLeft },
   { id: 'screen', title: 'liveScreen', icon: Monitor },
+  { id: 'apps', title: 'kmApps', icon: LayoutGrid },
   { id: 'library', title: 'library', icon: LibraryBig },
   { id: 'manga', title: 'manga', icon: BookImage },
   { id: 'settings', title: 'koreaderSettings', icon: Settings2 },
@@ -73,6 +76,7 @@ function AppContent({ preferences, ready, change, preferencesError }: {
   const t = useT();
   const name = preferences.name ?? t('home');
   const [status, setStatus] = useState<Status>(disconnected);
+  const [pcActive,setPcActive]=useState(false);
   const [page, setPage] = useState<Page>('home');
   const [scanning, setScanning] = useState(false);
   const [error, setError] = useState<Failure>();
@@ -134,7 +138,7 @@ function AppContent({ preferences, ready, change, preferencesError }: {
     <aside className="sidebar">
       <button className="brand" onClick={() => navigate('home')}><div className="brand-icon"><BookOpen size={22} strokeWidth={2}/></div><div>Kindle Manager<small>{t('forKOReader')}</small></div></button>
       <nav aria-label={t('sections')}>
-        {pages.map(({ id, title, icon: Icon }) => <button key={id} onClick={() => navigate(id)} className={page === id ? 'selected' : ''} aria-current={page === id ? 'page' : undefined} title={t(title)}><Icon size={19}/><span>{t(title)}</span></button>)}
+        {pages.map(({ id, title, icon: Icon }) => <button key={id} onClick={() => navigate(id)} className={page === id ? 'selected' : ''} aria-current={page === id ? 'page' : undefined} title={t(title)}><Icon size={19}/><span>{t(title)}{id==='apps'&&pcActive?' ●':''}</span></button>)}
       </nav>
       <div className="sidebar-bottom">
         <button className="help" onClick={() => setSetup(true)} title={t('connectionSetup')}><CircleHelp size={18}/><span>{t('connectionSetup')}</span></button>
@@ -161,7 +165,8 @@ function AppContent({ preferences, ready, change, preferencesError }: {
           : page === 'library' ? <Library mode={preferences.mode} connected={status.usb || status.ssh} setup={() => setSetup(true)}/>
           : page === 'manga' ? <Manga mode={preferences.mode} connected={status.usb || status.ssh}/>
           : page === 'settings' ? <Settings mode={preferences.mode} connected={status.usb || status.ssh} ssh={status.ssh} setup={() => setSetup(true)}/>
-          : <Tools mode={preferences.mode} status={status} setup={() => setSetup(true)} changed={refreshStatus}/>}
+          : page === 'tools' ? <Tools openApps={()=>navigate('apps')} mode={preferences.mode} status={status} setup={() => setSetup(true)} changed={refreshStatus}/> : null}
+        {ready && <div hidden={page !== 'apps'}><KApps onActive={setPcActive} key={preferences.mode} visible={page==='apps'} mode={preferences.mode} status={status} setup={()=>setSetup(true)}/></div>}
       </main>
     </div>
     {editing && <Modal title={t('changeName')} close={() => setEditing(false)}><form className="flow" onSubmit={saveName}><label>{t('deviceName')}<input name="name" required maxLength={50} defaultValue={name} autoFocus/></label><div className="actions"><button type="button" className="secondary" onClick={() => setEditing(false)}>{t('cancel')}</button><button className="primary">{t('saveName')}</button></div></form></Modal>}

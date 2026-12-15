@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod covers;
+mod companion;
 mod device;
 mod jobs;
 mod library;
@@ -362,6 +363,11 @@ async fn setup_key(app: Shared<'_>, mode: Mode, relink: bool) -> std::result::Re
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .on_window_event(|window,event| {
+            if matches!(event,tauri::WindowEvent::CloseRequested{..}) {
+                companion::shutdown(window.state::<Arc<App>>().inner());
+            }
+        })
         .setup(|app| {
             let data = app.path().app_local_data_dir()?;
             let state = App::new(data).map_err(|e| std::io::Error::other(e.to_string()))?;
@@ -402,7 +408,11 @@ fn main() {
             tools::export_notes,
             tools::reading_stats,
             store::store_status,
-            store::install_store
+            store::install_store,
+            store::catalog,
+            store::refresh_catalog,
+            store::manage_package,
+            companion::companion
         ])
         .run(tauri::generate_context!())
         .expect("Could not start Kindle Manager");

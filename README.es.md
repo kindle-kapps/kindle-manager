@@ -58,7 +58,13 @@ Amplía los códigos de `Model::from_serial` en [device.rs](src-tauri/src/device
 
 ### Tienda de apps para KOReader
 
-La pestaña Herramientas instala el lanzador Apps (`kapps.koplugin`, de [koreader-apps](https://github.com/u0f/koreader-apps)) incluido en `src-tauri/resources/kapps.koplugin` e incrustado por `store.rs`. El plugin se actualiza solo e instala otras apps desde GitHub. Para refrescar la copia incluida, ejecuta `node scripts/sync-store.mjs`; comprueba los tamaños con `apps.json`.
+En **K-Apps → Conexión con PC** puedes iniciar K-Dashboard para enviar estadísticas mediante el SSH ya emparejado. Para compartir pantalla, elige una ventana en Manager y abre **K-Dashboard → Pantalla del PC** en el Kindle. Toca la imagen para salir del visor. Pulsa **Detener** en el PC para dejar de compartir. Se refleja la imagen cada 3–60 segundos a 600 × 800 en 16 tonos de gris. El escritorio de Windows conserva su tamaño. Si se pierde la conexión puede quedar el último fotograma en `koreader/settings/kapps-screen.png`.
+
+K-Remote arranca en modo de prueba. Detén el mando y desmarca la prueba para enviar los atajos predefinidos a la ventana activa. K-Clipboard intercambia hasta 32 KiB de texto. Pulsa **Hacia PC** en el lector antes de recibir. Puedes borrar los archivos de intercambio desde el Kindle. Un punto en la barra lateral indica que hay servicios activos. Puedes cambiar de sección mientras funcionan.
+
+El **Catálogo de apps** instala las apps incluidas por USB o SSH. **Buscar en GitHub** descarga el catálogo público de [koreader-apps](https://github.com/u0f/koreader-apps) para la sesión y conserva las versiones locales más recientes. Revisa la ficha antes de instalar. Al desinstalar, el plugin pasa a `koreader/km-removed`. Reinicia KOReader desde su menú tras instalar, actualizar o quitar apps. En **Lanzador** puedes enviar el idioma, las columnas, el orden y la visibilidad de las versiones. Cierra y vuelve a abrir K-Apps para aplicar los ajustes.
+
+Para regenerar el catálogo incluido, prepara los plugins y el índice con Git y ejecuta `python scripts/catalog.py RUTA_A_KAPPS`. El archivo resultante es `src-tauri/resources/catalog.zip`.
 
 ### Compilar y ejecutar las pruebas
 

@@ -58,7 +58,13 @@ Extend the codes in `Model::from_serial` in [device.rs](src-tauri/src/device.rs)
 
 ### App store for KOReader
 
-The Tools tab installs the Apps launcher (`kapps.koplugin`, from [koreader-apps](https://github.com/u0f/koreader-apps)) bundled in `src-tauri/resources/kapps.koplugin` and embedded by `store.rs`. The plugin updates itself and installs other apps from GitHub. To refresh the bundled copy, run `node scripts/sync-store.mjs`; it checks file sizes against `apps.json`.
+**K-Apps → PC connection** uses the paired SSH session. Start K-Dashboard to send system metrics. For screen sharing, select a window in Manager and open **K-Dashboard → PC screen** on the Kindle. Tap the image to leave the viewer. Click **Stop** on the PC to end sharing. This mirrors a source every 3–60 seconds at 600 × 800 in 16 shades of gray. It does not extend the Windows desktop. A dropped connection can leave the last frame in `koreader/settings/kapps-screen.png`.
+
+K-Remote starts in test mode. Stop it and uncheck the test option to send fixed shortcuts to the active window. K-Clipboard exchanges up to 32 KiB of text. Use **To PC** on the reader before receiving. Clear exchange files on the Kindle when done. A dot in the sidebar marks active services. You can switch sections while they run.
+
+**App catalog** installs the bundled apps over USB or SSH. **Check GitHub** downloads the public [koreader-apps](https://github.com/u0f/koreader-apps) catalog for this session and keeps newer bundled versions. Review app details before installation. Uninstall moves the plugin into `koreader/km-removed`. Restart KOReader from its menu after installing, updating or removing apps. **Launcher** sends the selected language, layout, sort and version settings. Close and reopen K-Apps to apply them.
+
+To rebuild the embedded catalog after staging the plugins and their index, run `python scripts/catalog.py PATH_TO_KAPPS`. The output is `src-tauri/resources/catalog.zip`.
 
 ### Build and run tests
 

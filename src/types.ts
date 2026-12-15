@@ -2,7 +2,7 @@ import type { Failure } from './i18n';
 
 export type Language = 'en' | 'es';
 export type Mode = 'device' | 'simulator';
-export type Page = 'home' | 'screen' | 'library' | 'manga' | 'settings' | 'tools';
+export type Page = 'home' | 'screen' | 'library' | 'manga' | 'settings' | 'tools' | 'apps';
 
 export interface Preferences {
   mode: Mode;

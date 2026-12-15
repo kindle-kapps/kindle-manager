@@ -266,6 +266,7 @@ pub struct Usb {
 pub fn windows_command(name: &str) -> Command {
     let name = match name {
         "powershell.exe" => system32("WindowsPowerShell/v1.0/powershell.exe"),
+        "curl.exe" => system32("curl.exe"),
         "ssh-keygen.exe" => system32("OpenSSH/ssh-keygen.exe"),
         other => PathBuf::from(other),
     };
