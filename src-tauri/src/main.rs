@@ -105,9 +105,9 @@ struct App {
 impl App {
     fn new(data: PathBuf) -> Result<Self> {
         fs::create_dir_all(&data)?;
-        let sim = Arc::new(Local {
-            root: data.join("simulador"),
-        });
+        let mut local = Local::default();
+        local.root = data.join("simulador");
+        let sim = Arc::new(local);
         if sim.size(".km-sim-ready").is_err() {
             for folder in [
                 "documents/Comics",
@@ -179,7 +179,7 @@ impl App {
             .lock()
             .unwrap()
             .clone()
-            .filter(|usb| usb.root.is_dir())
+            .filter(|usb| usb.root.is_dir() && usb.local().is_ok())
     }
 
     fn wifi(&self) -> Result<Arc<Ssh>> {
@@ -197,7 +197,7 @@ impl App {
             return Ok(self.sim.clone());
         }
         if let Some(usb) = self.usb() {
-            return Ok(Arc::new(Local { root: usb.root }));
+            return Ok(Arc::new(usb.local()?));
         }
         if let Ok(ssh) = self.wifi() {
             return Ok(ssh);
@@ -338,13 +338,15 @@ async fn device_status(
 }
 
 #[tauri::command]
-async fn mount_usb(app: Shared<'_>) -> std::result::Result<(), Failure> {
+async fn mount_usb(app: Shared<'_>) -> std::result::Result<String, Failure> {
     background(app, |app| {
         let _guard = app.discovery.lock().unwrap();
         #[cfg(target_os = "linux")]
         {
-            *app.usb.lock().unwrap() = Some(linux::mount()?);
-            Ok(())
+            let usb = linux::mount()?;
+            let id = usb.mount_id.clone();
+            *app.usb.lock().unwrap() = Some(usb);
+            Ok(id)
         }
         #[cfg(not(target_os = "linux"))]
         Err(fail(Code::MountFailed))
@@ -352,15 +354,23 @@ async fn mount_usb(app: Shared<'_>) -> std::result::Result<(), Failure> {
 }
 
 #[tauri::command]
-async fn setup_key(app: Shared<'_>, mode: Mode, relink: bool) -> std::result::Result<(), Failure> {
+async fn setup_key(app: Shared<'_>, mode: Mode, relink: bool, mount_id: Option<String>) -> std::result::Result<(), Failure> {
     background(app, move |app| {
         if mode == Mode::Simulator {
             return Ok(());
         }
         let _guard = app.discovery.lock().unwrap();
-        let usb = device::find_usb()
-            .ok_or_else(|| fail(Code::UsbNotFound))?;
-        device::install_key(&Local { root: usb.root }, &device::key_path()?)?;
+        #[cfg(target_os = "linux")]
+        let usb = linux::selected(mount_id.as_deref())?;
+        #[cfg(not(target_os = "linux"))]
+        let usb = {
+            let _ = mount_id;
+            device::find_usb().ok_or_else(|| fail(Code::UsbNotFound))?
+        };
+        let local = usb.local()?;
+        device::install_key(&local, &device::key_path()?)?;
+        #[cfg(target_os = "linux")]
+        linux::selected(mount_id.as_deref())?;
         if let Some(serial) = usb.serial.as_deref() {
             write_local(&app.data.join("kindle-serial"), serial.as_bytes(), true)?;
         }

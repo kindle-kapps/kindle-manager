@@ -131,8 +131,11 @@ pub trait DeviceTransport: Send + Sync {
     }
 }
 
+#[derive(Default)]
 pub struct Local {
     pub root: PathBuf,
+    #[cfg(target_os = "linux")]
+    pub _mount: Option<fs::File>,
 }
 
 impl Local {
@@ -258,9 +261,25 @@ impl DeviceTransport for Local {
 #[derive(Clone, Debug, Deserialize)]
 pub struct Usb {
     pub root: PathBuf,
+    #[cfg(target_os = "linux")]
+    #[serde(skip)]
+    pub mount_id: String,
     pub size: Option<u64>,
     pub free: Option<u64>,
     pub serial: Option<String>,
+}
+
+impl Usb {
+    pub fn local(&self) -> Result<Local> {
+        #[cfg(target_os = "linux")]
+        {
+            crate::linux::open_mount(self).ok_or_else(|| fail(Code::UsbNotFound))
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            Ok(Local { root: self.root.clone() })
+        }
+    }
 }
 
 pub fn required_command(name: &str, missing: Code) -> Result<Command> {
@@ -882,6 +901,7 @@ mod tests {
         let root = tempfile::tempdir()?;
         let device = crate::device::Local {
             root: root.path().to_owned(),
+            ..Default::default()
         };
         let folder = home.path().join(".ssh");
         let key = folder.join("kindle_ed25519");

@@ -1,9 +1,10 @@
 use crate::{
-    device::Usb,
+    device::{Local, Usb},
     messages::{fail, Code},
     Result,
 };
 use serde::Deserialize;
+use std::os::{fd::AsRawFd, unix::fs::MetadataExt};
 use std::{fs, os::unix::fs::PermissionsExt, path::PathBuf, process::Command};
 
 pub fn binary(name: &str) -> Option<PathBuf> {
@@ -122,12 +123,49 @@ fn space(path: &std::path::Path) -> Option<(u64, u64)> {
         s.f_bavail as u64 * s.f_frsize as u64,
     ))
 }
+fn mount_id(file: &fs::File) -> Option<String> {
+    let info = fs::read_to_string(format!("/proc/self/fdinfo/{}", file.as_raw_fd())).ok()?;
+    let id = info
+        .lines()
+        .find_map(|line| line.strip_prefix("mnt_id:"))?
+        .trim();
+    let meta = file.metadata().ok()?;
+    Some(format!("{}-{}-{}", id, meta.dev(), meta.ino()))
+}
+
+// Keep the verified filesystem pinned for this operation only. Never resolve
+// subsequent writes through a mountpoint that may expose the host directory.
+pub fn open_mount(usb: &Usb) -> Option<Local> {
+    let file = fs::File::open(&usb.root).ok()?;
+    if mount_id(&file)? != usb.mount_id {
+        return None;
+    }
+    Some(Local {
+        root: format!("/proc/self/fd/{}", file.as_raw_fd()).into(),
+        _mount: Some(file),
+    })
+}
+
+pub fn selected(id: Option<&str>) -> Result<Usb> {
+    scan()
+        .into_iter()
+        .filter_map(mounted)
+        .find(|usb| Some(usb.mount_id.as_str()) == id)
+        .ok_or_else(|| fail(Code::UsbNotFound))
+}
+
 fn mounted(b: Block) -> Option<Usb> {
     let root = b
         .mountpoint
         .filter(|p| p.is_absolute() && p.is_dir() && p.parent().is_some())?;
+    let file = fs::File::open(&root).ok()?;
+    if file.metadata().ok()?.dev() != fs::metadata(format!("/dev/{}", b.name)).ok()?.rdev() {
+        return None;
+    }
+    let mount_id = mount_id(&file)?;
     let (size, free) = space(&root)?;
     Some(Usb {
+        mount_id,
         root,
         size: Some(size),
         free: Some(free),
@@ -155,7 +193,7 @@ pub fn mount() -> Result<Usb> {
     }
     scan()
         .into_iter()
-        .find(|v| v.name == b.name)
+        .find(|v| v.name == b.name && v.serial == b.serial)
         .and_then(mounted)
         .ok_or_else(error)
 }
@@ -297,6 +335,13 @@ mod tests {
         let usb = find_usb().unwrap();
         assert_eq!(usb.root, PathBuf::from("/mnt/Kindle"));
         assert!(usb.size.unwrap() > usb.free.unwrap());
+        assert!(selected(Some(&usb.mount_id)).is_ok());
+        assert!(selected(Some("other")).is_err());
+        assert!(usb.local().is_ok());
+        let mut stale = usb;
+        let host = tempfile::tempdir().unwrap();
+        stale.root = host.path().into();
+        assert!(stale.local().is_err());
     }
 
     #[test]
