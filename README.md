@@ -8,7 +8,7 @@ Desktop app for 64-bit Windows 11 and Linux that manages a Kindle running KORead
 
 ### Linux
 
-Download the CI bundle and install with `sudo apt install ./kindle-manager*.deb` (Debian/Ubuntu) or run `chmod +x *.AppImage` and open the AppImage (also for Fedora/Arch). For AppImage install curl, util-linux, OpenSSH client and FUSE 2. For CBR install unrar, unrar-free, 7zip with RAR support or bsdtar.
+Download the CI bundle and install with `sudo apt install ./Kindle*.deb` (Debian/Ubuntu) or run `chmod +x ./Kindle*.AppImage` and open the AppImage (also for Fedora/Arch). For AppImage install curl, util-linux, OpenSSH client and FUSE 2. For CBR install unrar, unrar-free, 7zip with RAR support or bsdtar.
 
 Exit KOReader and mount the Kindle FAT32 volume in your file manager or use **Mount Kindle** (udisks2). Continue at step 2 below. K-Remote needs xdotool on X11 or wtype on Wayland. Compositors without virtual keyboard support require an X11 session. Screen sharing depends on WebKit and desktop permissions.
 
