@@ -4,28 +4,49 @@
 
 Aplicación de escritorio para Windows 11 de 64 bits y Linux. Gestiona un Kindle con KOReader por USB o por wifi. La captura en vivo está preparada para el Kindle Basic de 8.ª generación, incluido el código de serie `0K9`.
 
-## Abrir y empezar
+## Instalar Kindle Manager
 
-### Linux
+[Kindle Manager 0.5.0](https://github.com/kindle-kapps/kindle-manager/releases/tag/v0.5.0) · [Sumas de verificación SHA-256](https://github.com/kindle-kapps/kindle-manager/releases/download/v0.5.0/SHA256SUMS.txt)
 
-Descarga los paquetes de la CI e instala con `sudo apt install ./Kindle*.deb` (Debian/Ubuntu) o ejecuta `chmod +x ./Kindle*.AppImage` y abre la AppImage (también para Fedora/Arch). Para AppImage instala curl, util-linux, el cliente OpenSSH y FUSE 2. Para CBR instala unrar, unrar-free, 7zip con soporte RAR o bsdtar.
+Elige una descarga para tu PC de 64 bits. En Linux, ejecuta los comandos desde la carpeta donde guardaste el archivo.
 
-Sal de KOReader y monta el volumen FAT32 Kindle con el gestor de archivos o **Montar Kindle** (udisks2). Continúa en el paso 2. K-Remote requiere xdotool en X11 o wtype en Wayland. Si el compositor no admite teclados virtuales, usa X11. Compartir pantalla depende de WebKit y los permisos del escritorio.
+### Windows 11 (x64)
 
-Para compilar instala Node, Rust y los paquetes de desarrollo de Ubuntu de `.github/workflows/ci.yml`. Ejecuta `npm ci` y `npx tauri build`. Busca los paquetes en `src-tauri/target/release/bundle`.
+Descarga [Kindle-Manager-0.5.0.exe](https://github.com/kindle-kapps/kindle-manager/releases/download/v0.5.0/Kindle-Manager-0.5.0.exe) y ábrelo con doble clic. La aplicación es portátil y usa WebView2. SmartScreen puede mostrar un aviso porque el ejecutable no está firmado. Puedes comparar el resultado de `Get-FileHash .\Kindle-Manager-0.5.0.exe` en PowerShell con la suma de verificación anterior. Para abrir archivos CBR, instala UnRAR o WinRAR.
 
-### Windows y configuración común
+### Linux (x86-64)
 
-1. Descarga `Kindle-Manager-<versión>.exe` desde [Releases](https://github.com/kindle-kapps/kindle-manager/releases/latest) y ábrelo con doble clic. No necesita instalador. El ejecutable no está firmado, así que Windows SmartScreen puede avisar: elige **Más información → Ejecutar de todas formas**.
-2. Para explorar la aplicación sin conectar el lector, elige **Simulador** en el selector de modo de la barra lateral.
-3. Para vincular el Kindle, elige **Dispositivo** y abre **Asistente de conexión**.
-4. Sal de KOReader desde su propio menú y conecta un cable USB de datos. Pulsa **Instalar clave por USB**. Kindle Manager utiliza la clave ed25519 existente de tu carpeta personal o crea una nueva y copia la parte pública al Kindle.
-5. Desconecta el cable, abre KOReader y activa **Ajustes → Red → SSH server**. Comprueba que el PC y el Kindle estén en la misma red wifi y pulsa **Probar conexión**.
-6. La app recuerda la IP y comprueba la identidad SSH del Kindle en conexiones posteriores. Si la identidad cambia después de reinstalar KOReader, vuelve a vincularlo desde el asistente con el cable USB conectado.
+**Debian o Ubuntu** · Descarga el [paquete Debian](https://github.com/kindle-kapps/kindle-manager/releases/download/v0.5.0/Kindle-Manager-0.5.0-amd64.deb), ejecuta el siguiente comando y abre **Kindle Manager** desde el menú de aplicaciones.
 
-Elige **English** o **Español** en el selector de idioma de la barra lateral. La aplicación se abre en inglés por defecto y usa español al iniciarse por primera vez si el idioma del navegador o WebView empieza por `es`.
+```bash
+sudo apt install ./Kindle-Manager-0.5.0-amd64.deb
+```
 
-La aplicación usa el entorno de ejecución WebView2 de Windows. Para abrir CBR hace falta UnRAR o WinRAR. [Requisitos de Tauri para Windows](https://v2.tauri.app/start/prerequisites/).
+**AppImage** · Descarga la [AppImage](https://github.com/kindle-kapps/kindle-manager/releases/download/v0.5.0/Kindle-Manager-0.5.0-x86_64.AppImage). Instala FUSE 2, curl, util-linux y el cliente de OpenSSH con el gestor de paquetes de tu distribución. Después ejecuta estos comandos.
+
+```bash
+chmod +x Kindle-Manager-0.5.0-x86_64.AppImage
+./Kindle-Manager-0.5.0-x86_64.AppImage
+```
+
+Para abrir archivos CBR, instala unrar, unrar-free, 7zip con soporte RAR o bsdtar. Para K-Remote, usa xdotool en X11 o wtype en Wayland. Si el compositor bloquea los teclados virtuales, usa una sesión X11. Compartir pantalla depende de WebKit y de los permisos del escritorio.
+
+### Conectar el Kindle
+
+Para explorar la aplicación sin conectar el lector, elige **Simulador** en la barra lateral.
+
+1. Selecciona **Dispositivo** y abre el **Asistente de conexión**.
+2. Sal de KOReader desde su menú y conecta el Kindle con un cable USB de datos. En Linux, monta el volumen **Kindle** con el gestor de archivos o pulsa **Montar Kindle** en la aplicación (requiere udisks2).
+3. Para usar la wifi, pulsa **Instalar clave por USB**. La aplicación usa o crea la clave `~/.ssh/kindle_ed25519` y copia solo la parte pública al Kindle.
+4. Expulsa el Kindle, desconecta el cable y abre KOReader. Activa **Ajustes → Red → SSH server**. Conecta ambos dispositivos a la misma red wifi y pulsa **Probar conexión**.
+
+Si la aplicación no encuentra el Kindle, abre **Introducir IP si falla la búsqueda automática** en el **Asistente de conexión**, escribe la IP del Kindle y vuelve a pulsar **Probar conexión**.
+
+La aplicación recuerda la IP y comprueba la identidad SSH del Kindle en conexiones posteriores. Si esperas un cambio de identidad tras reinstalar KOReader, vuelve a conectar el Kindle por USB. Marca **Volver a vincular si cambió la identidad SSH del Kindle** antes de pulsar **Instalar clave por USB**.
+
+Elige **English** o **Español** en la barra lateral.
+
+Puedes descargar el lanzador, las 27 aplicaciones o los scripts independientes de PC desde [KApps 2.2.0](https://github.com/kindle-kapps/koreader-apps/releases/tag/v2.2.0).
 
 ## Probar cada fase
 
@@ -37,13 +58,13 @@ La aplicación usa el entorno de ejecución WebView2 de Windows. Para abrir CBR 
 | 4 · Manga | Selecciona un CBZ o una carpeta de imágenes, activa la división de páginas dobles y pulsa **Vista previa**. Guarda un CBZ en el PC o conviértelo y envíalo a la biblioteca. La cola procesa varios tomos en paralelo. |
 | 5 · Ajustes | En **Ajustes de KOReader**, modifica una opción de lectura, revisa el resumen y guarda. Abre **Copias** para restaurar los valores anteriores. En el Kindle real, guardar ajustes reinicia KOReader. Reactiva su servidor SSH si queda apagado al abrir de nuevo. |
 | 6 · Herramientas | En el simulador, crea y restaura un ZIP, exporta los subrayados de muestra y abre los gráficos de lectura. Para restaurar un ZIP en el Kindle real, cierra KOReader y usa USB. Para cambiar el bloqueo de Amazon, el Kindle debe estar conectado por SSH. |
-| 7 · Ejecutable | Abre el `.exe` descargado y recorre las secciones con **Simulador** activo. |
+| 7 · Simulador | Abre la aplicación y recorre las secciones con **Simulador** activo. |
 
 El simulador guarda sus propios datos en el perfil local de la aplicación. Incluye una lectura con notas, ajustes Lua, archivos de ejemplo, estadísticas y un framebuffer de muestra. Las acciones realizadas en el simulador operan sobre esos datos.
 
 ## Hardware y formatos
 
-- **USB.** En Windows la aplicación identifica el volumen FAT32 Kindle asociado al dispositivo USB de Amazon. Con KOReader abierto, sal de la aplicación y reconecta el cable para que aparezca el volumen.
+- **USB.** La aplicación identifica el volumen FAT32 Kindle asociado al dispositivo USB de Amazon. Con KOReader abierto, sal de la aplicación y reconecta el cable para que aparezca el volumen.
 - **Wifi.** Se usa SSH como `root` en el puerto 2222 con autenticación por clave. La búsqueda prueba la IP guardada y, cuando se solicita una búsqueda, busca ese puerto en la red privada /24 del PC. El cliente abre canales SSH para leer o transferir archivos sin depender de un servidor SFTP.
 - **Biblioteca.** Cada carpeta se presenta como una sección de la estantería con una vista previa de hasta cuatro elementos. La búsqueda filtra la sección actual. Las portadas pueden venir de KOReader, de la primera página válida de un CBZ o de la portada incluida en un EPUB o MOBI/AZW3 sin DRM. Los libros sin imagen tienen una cubierta con su título. Los archivos KFX y AZW de la tienda aparecen protegidos. [Metadatos de portada en EPUB](https://kb.daisy.org/publishing/docs/epub/cover), [metadatos MOBI](https://github.com/kovidgoyal/calibre/blob/master/format_docs/pdb/mobi.txt).
 - **Manga.** Los MOBI deben proceder de KCC y estar sin protección. Las páginas se ordenan de forma natural, se ajustan a 600 × 800 sin deformar y se guardan como JPEG de calidad 88 dentro de un CBZ sin compresión. Las dobles se dividen de derecha a izquierda. El envío crea también los ajustes del tomo en su carpeta `.sdr`.
@@ -78,7 +99,7 @@ Para regenerar el catálogo incluido, prepara los plugins y el índice con Git y
 
 ### Compilar y ejecutar las pruebas
 
-Para desarrollar se necesitan Node.js, Rust para Windows con MSVC y las herramientas de compilación de C++ de Visual Studio. Ejecuta estos comandos desde la carpeta del proyecto.
+Instala Node.js y Rust. En Windows, usa MSVC y las herramientas de compilación de C++ de Visual Studio. En Linux, instala los paquetes de desarrollo de Ubuntu que figuran en el [flujo de CI](.github/workflows/ci.yml). Ejecuta estos comandos desde la carpeta del proyecto.
 
 ```powershell
 npm ci
@@ -88,7 +109,7 @@ npm run tauri dev
 npm run tauri build -- --no-bundle
 ```
 
-Tauri genera `src-tauri/target/release/kindle-manager.exe` con la configuración de compilación predeterminada. [Compilar sin instalador con Tauri](https://v2.tauri.app/distribute/).
+En Windows, el ejecutable se encuentra en `src-tauri/target/release/kindle-manager.exe`. Para generar los paquetes de Linux, ejecuta `npx tauri build` en Linux y abre `src-tauri/target/release/bundle/`.
 
 ### Verificación en Windows
 
