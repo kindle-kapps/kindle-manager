@@ -2,7 +2,7 @@ use crate::jobs::{JobLabel, Progress};
 use crate::messages::{Code, Failure};
 use crate::{
     background,
-    device::{file_name, link, windows_command, Mode},
+    device::{file_name, link, system_command, Mode},
     fail,
     jobs::Work,
     library::{component, ext, image, natural, protected},
@@ -277,7 +277,7 @@ impl Source {
             }
             "cbr" => {
                 let executable = unrar()?;
-                let output = windows_command(executable.to_string_lossy().as_ref())
+                let output = system_command(executable.to_string_lossy().as_ref())
                     .args(["lb", "-p-", "-scul", "--"])
                     .arg(path)
                     .output()?;
@@ -330,7 +330,7 @@ impl Source {
                 bounded(file.take(length))
             }
             Self::Cbr(executable, archive, p) => {
-                let mut child = windows_command(executable.to_string_lossy().as_ref())
+                let mut child = system_command(executable.to_string_lossy().as_ref())
                     .args(["p", "-inul", "-p-", "-idq", "--"])
                     .arg(archive)
                     .arg(&p[index])

@@ -1,6 +1,6 @@
 use crate::{
     background,
-    device::{windows_command, DeviceTransport, Mode},
+    device::{system_command, DeviceTransport, Mode},
     messages::{fail, Code, Failure},
     App, Result, Shared,
 };
@@ -34,7 +34,7 @@ fn write(d: &dyn DeviceTransport, name: &str, bytes: &[u8]) -> Result<Value> {
 }
 
 fn metrics(interval: u32, status: &str) -> Result<Value> {
-    let out = windows_command("powershell.exe")
+    let out = system_command("powershell.exe")
         .args([
             "-NoProfile",
             "-NonInteractive",

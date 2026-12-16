@@ -2362,6 +2362,7 @@ dependencies = [
  "chrono",
  "flate2",
  "image",
+ "libc",
  "mlua",
  "percent-encoding",
  "quick-xml",

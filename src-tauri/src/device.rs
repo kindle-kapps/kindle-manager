@@ -263,11 +263,22 @@ pub struct Usb {
     pub serial: Option<String>,
 }
 
-pub fn windows_command(name: &str) -> Command {
+pub fn required_command(name: &str, missing: Code) -> Result<Command> {
+    #[cfg(target_os = "linux")]
+    return crate::linux::binary(name).map(Command::new).ok_or_else(|| fail(missing));
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = missing;
+        Ok(system_command(name))
+    }
+}
+
+pub fn system_command(name: &str) -> Command {
+    #[cfg(windows)]
     let name = match name {
         "powershell.exe" => system32("WindowsPowerShell/v1.0/powershell.exe"),
-        "curl.exe" => system32("curl.exe"),
-        "ssh-keygen.exe" => system32("OpenSSH/ssh-keygen.exe"),
+        "curl" => system32("curl.exe"),
+        "ssh-keygen" => system32("OpenSSH/ssh-keygen.exe"),
         other => PathBuf::from(other),
     };
     let mut command = Command::new(name);
@@ -279,6 +290,7 @@ pub fn windows_command(name: &str) -> Command {
     command
 }
 
+#[cfg(windows)]
 fn system32(relative: &str) -> PathBuf {
     std::env::var_os("SystemRoot")
         .map(PathBuf::from)
@@ -287,6 +299,10 @@ fn system32(relative: &str) -> PathBuf {
         .join(relative)
 }
 
+#[cfg(target_os = "linux")]
+pub use crate::linux::find_usb;
+
+#[cfg(not(target_os = "linux"))]
 pub fn find_usb() -> Option<Usb> {
     let script = r#"
         $ErrorActionPreference = 'Stop'
@@ -307,7 +323,7 @@ pub fn find_usb() -> Option<Usb> {
           }
         }
     "#;
-    let output = windows_command("powershell.exe")
+    let output = system_command("powershell.exe")
         .args(["-NoProfile", "-NonInteractive", "-Command", script])
         .output()
         .ok()?;
@@ -321,10 +337,7 @@ pub fn find_usb() -> Option<Usb> {
 }
 
 pub fn key_path() -> Result<PathBuf> {
-    Ok(PathBuf::from(
-        std::env::var_os("USERPROFILE")
-            .ok_or_else(|| fail(Code::WindowsProfileMissing))?,
-    )
+    Ok(std::env::home_dir().ok_or_else(|| fail(Code::HomeMissing))?
     .join(".ssh")
     .join(KEY))
 }
@@ -334,8 +347,16 @@ pub fn install_key(device: &dyn DeviceTransport, key: &Path) -> Result<()> {
         key.parent()
             .ok_or_else(|| fail(Code::InvalidKeyFolder))?,
     )?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(key.parent().ok_or_else(|| fail(Code::InvalidKeyFolder))?, fs::Permissions::from_mode(0o700))?;
+        if key.is_file() {
+            fs::set_permissions(key, fs::Permissions::from_mode(0o600))?;
+        }
+    }
     if !key.is_file() {
-        let output = windows_command("ssh-keygen.exe")
+        let output = required_command("ssh-keygen", Code::KeygenMissing)?
             .args([
                 "-q",
                 "-t",
@@ -352,7 +373,7 @@ pub fn install_key(device: &dyn DeviceTransport, key: &Path) -> Result<()> {
             return Err(fail(Code::SshKeyCreationFailed));
         }
     }
-    let mut command = windows_command("ssh-keygen.exe");
+    let mut command = required_command("ssh-keygen", Code::KeygenMissing)?;
     let output = command.args(["-y", "-P", "", "-f"]).arg(key).output()?;
     if !output.status.success() {
         return Err(fail(Code::SshExistingKeyUnreadable));
