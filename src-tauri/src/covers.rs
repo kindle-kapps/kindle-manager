@@ -269,9 +269,8 @@ mod tests {
     #[test]
     fn follows_epub_cover_metadata_even_when_its_filename_is_generic() {
         let temp = tempfile::tempdir().unwrap();
-        let device = Local {
-            root: temp.path().into(),
-        };
+        let mut device = Local::default();
+        device.root = temp.path().into();
         let file = File::create(temp.path().join("Book.epub")).unwrap();
         let mut zip = ZipWriter::new(file);
         let options = SimpleFileOptions::default();
@@ -293,9 +292,8 @@ mod tests {
     #[test]
     fn reads_cover_from_a_cbz_larger_than_the_thumbnail_read_budget() {
         let temp = tempfile::tempdir().unwrap();
-        let device = Local {
-            root: temp.path().into(),
-        };
+        let mut device = Local::default();
+        device.root = temp.path().into();
         let file = File::create(temp.path().join("Tomo.cbz")).unwrap();
         let mut zip = ZipWriter::new(file);
         let options =

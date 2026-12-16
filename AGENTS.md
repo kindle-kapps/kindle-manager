@@ -4,7 +4,7 @@ Instructions for AI coding agents working in this repository. Humans: see [CONTR
 
 ## What this is
 
-Kindle Manager: a Windows desktop app (Tauri 2) to manage a jailbroken Kindle with KOReader.
+Kindle Manager: a Windows and Linux desktop app (Tauri 2) to manage a jailbroken Kindle with KOReader.
 
 - `src/`: React + TypeScript frontend. Every visible string lives in `src/i18n/` and exists in every language.
 - `src-tauri/src/`: Rust backend (device access, store, covers, jobs). Tests are `#[cfg(test)]` modules next to the code; fixtures in `src-tauri/fixtures/`.

@@ -2,7 +2,7 @@ use crate::jobs::{JobLabel, Progress};
 use crate::messages::{Code, Failure};
 use crate::{
     background,
-    device::{file_name, link, windows_command, Mode},
+    device::{file_name, link, system_command, Mode},
     fail,
     jobs::Work,
     library::{component, ext, image, natural, protected},
@@ -205,6 +205,62 @@ pub fn mobi_cover<S: Read + Seek>(source: &mut S, limit: u64) -> Result<Option<V
     Ok(None)
 }
 
+#[cfg(target_os = "linux")]
+fn unrar() -> Result<PathBuf> {
+    for name in ["unrar", "unrar-free", "7z", "7zz", "bsdtar"] {
+        if let Some(path) = crate::linux::binary(name) {
+            // Debian's unrar alternative can point to unrar-free.
+            if name == "unrar" && path.canonicalize()?.ends_with("unrar-free") {
+                return Ok(path.canonicalize()?);
+            }
+            return Ok(path);
+        }
+    }
+    Err(fail(Code::LinuxReaderMissing))
+}
+
+fn reader_name(path: &Path) -> &str {
+    path.file_name().and_then(|n| n.to_str()).unwrap_or_default()
+}
+
+fn member_arg(reader: &str, name: &str) -> String {
+    if reader != "bsdtar" {
+        return name.to_owned();
+    }
+    let mut literal = String::new();
+    for ch in name.chars() {
+        if matches!(ch, '\\' | '[' | ']' | '*' | '?') {
+            literal.push('\\');
+        }
+        literal.push(ch);
+    }
+    literal
+}
+
+#[cfg(target_os = "linux")]
+fn limit_output(command: &mut std::process::Command) {
+    use std::os::unix::process::CommandExt;
+    // Only the extractor inherits this hard limit. setrlimit is async-signal-safe.
+    unsafe {
+        command.pre_exec(|| {
+            let limit = libc::rlimit { rlim_cur: PAGE_LIMIT as _, rlim_max: PAGE_LIMIT as _ };
+            if libc::setrlimit(libc::RLIMIT_FSIZE, &limit) != 0 {
+                return Err(std::io::Error::last_os_error());
+            }
+            Ok(())
+        });
+    }
+}
+
+fn entry_name<'a>(reader: &str, line: &'a str) -> Option<&'a str> {
+    match reader {
+        "7z" | "7zz" => line.strip_prefix("Path = "),
+        "unrar-free" => line.strip_prefix(' '),
+        _ => Some(line),
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
 fn unrar() -> Result<PathBuf> {
     let mut folders = [
         std::env::var_os("ProgramFiles"),
@@ -277,8 +333,15 @@ impl Source {
             }
             "cbr" => {
                 let executable = unrar()?;
-                let output = windows_command(executable.to_string_lossy().as_ref())
-                    .args(["lb", "-p-", "-scul", "--"])
+                let output = system_command(executable.to_string_lossy().as_ref())
+                    .args(match reader_name(&executable) {
+                        "7z" | "7zz" => &["l", "-slt", "-ba", "--"][..],
+                        "bsdtar" => &["-tf"],
+                        "unrar-free" => &["--list", "--"],
+                        "unrar" => &["lb", "-p-", "--"],
+                        _ => &["lb", "-p-", "-scul", "--"],
+                    })
+                    .stdin(Stdio::null())
                     .arg(path)
                     .output()?;
                 if !output.status.success() {
@@ -295,6 +358,7 @@ impl Source {
                 };
                 let mut entries = text
                     .lines()
+                    .filter_map(|line| entry_name(reader_name(&executable), line))
                     .filter(|name| {
                         image(name)
                             && !name.contains(['*', '?'])
@@ -330,10 +394,36 @@ impl Source {
                 bounded(file.take(length))
             }
             Self::Cbr(executable, archive, p) => {
-                let mut child = windows_command(executable.to_string_lossy().as_ref())
-                    .args(["p", "-inul", "-p-", "-idq", "--"])
+                let reader = reader_name(executable);
+                #[cfg(target_os = "linux")]
+                if reader == "unrar-free" {
+                    // This reader has no stdout mode. Extract one flat file in isolation.
+                    let dir = tempfile::tempdir()?;
+                    let mut command = std::process::Command::new(executable);
+                    limit_output(&mut command);
+                    let status = command
+                        .current_dir(dir.path())
+                        .args(["--extract", "--extract-no-paths", "--"])
+                        .arg(archive.canonicalize()?)
+                        .arg(&p[index])
+                        .stdin(Stdio::null())
+                        .stdout(Stdio::null())
+                        .status()?;
+                    let name = Path::new(&p[index]).file_name().ok_or_else(|| fail(Code::CbrExtractFailed))?;
+                    let page = dir.path().join(name);
+                    if !status.success() || !page.symlink_metadata()?.is_file() {
+                        return Err(fail(Code::CbrExtractFailed));
+                    }
+                    return bounded(File::open(page)?);
+                }
+                let mut child = system_command(executable.to_string_lossy().as_ref())
+                    .args(match reader {
+                        "7z" | "7zz" => &["x", "-so", "-spd", "--"][..],
+                        "bsdtar" => &["-xOf"],
+                        _ => &["p", "-inul", "-p-", "-idq", "--"],
+                    })
                     .arg(archive)
-                    .arg(&p[index])
+                    .arg(member_arg(reader, &p[index]))
                     .stdin(Stdio::null())
                     .stdout(Stdio::piped())
                     .stderr(Stdio::null())
@@ -608,6 +698,28 @@ pub async fn manga_convert(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn reader_listings() {
+        assert_eq!(super::entry_name("7zz", "Path = art/1.jpg"), Some("art/1.jpg"));
+        assert_eq!(super::entry_name("7z", "Size = 400"), None);
+        let name = " page 1.png ";
+        assert_eq!(entry_name("unrar-free", &format!(" {name}")), Some(name));
+        assert_eq!(member_arg("bsdtar", "page[1].png"), r"page\[1\].png");
+        assert_eq!(member_arg("7z", "page[1].png"), "page[1].png");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn extractor_file_limit() {
+        let file = tempfile::tempfile().unwrap();
+        let mut cmd = std::process::Command::new("head");
+        cmd.args(["-c", &(PAGE_LIMIT + 1).to_string(), "/dev/zero"])
+            .stdout(file.try_clone().unwrap());
+        limit_output(&mut cmd);
+        assert!(!cmd.status().unwrap().success());
+        assert!(file.metadata().unwrap().len() <= PAGE_LIMIT);
+    }
+
     use super::*;
     #[test]
     fn mobi_skips_exth_thumbnail_and_rejects_drm() {

@@ -362,7 +362,7 @@ fn restore(app: &App, mode: Mode, source: &Path, work: &Work) -> Result<()> {
         let usb = crate::device::find_usb().ok_or_else(|| {
             fail(Code::RestoreRequiresUsb)
         })?;
-        Arc::new(crate::device::Local { root: usb.root })
+        Arc::new(usb.local()?)
     };
     let _guard = app.mutations.lock().unwrap();
     let mut zip = ZipArchive::new(File::open(source)?)?;

@@ -7,6 +7,10 @@ use serde::Serialize;
 #[derive(Clone, Default, Serialize)]
 pub struct Status {
     usb: bool,
+    #[cfg(target_os = "linux")]
+    mountable: bool,
+    #[cfg(target_os = "linux")]
+    mount_id: Option<String>,
     ssh: bool,
     model: Option<&'static str>,
     code: Option<String>,
@@ -137,6 +141,10 @@ pub fn collect(
 ) -> Status {
     let mut status = Status {
         usb: usb.is_some(),
+        #[cfg(target_os = "linux")]
+        mount_id: usb.map(|u| u.mount_id.clone()),
+        #[cfg(target_os = "linux")]
+        mountable: !simulator && usb.is_none() && crate::linux::pending(),
         ..Default::default()
     };
     if let Some(usb) = usb {

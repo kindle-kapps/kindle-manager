@@ -118,7 +118,7 @@ fn packages() -> Result<Vec<Package>> {
 }
 
 fn download() -> Result<Vec<Package>> {
-    let out = crate::device::windows_command("curl.exe")
+    let out = crate::device::required_command("curl", Code::CurlMissing)?
         .args([
             "-q",
             "--fail",

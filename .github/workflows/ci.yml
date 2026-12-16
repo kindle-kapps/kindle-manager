@@ -6,10 +6,18 @@ on:
     branches: [main]
 
 jobs:
-  test:
-    runs-on: windows-latest
+  platform:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-22.04]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf build-essential dosfstools libfuse2 xdotool xvfb xauth openssh-client openbox x11-utils dbus-x11
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -24,3 +32,70 @@ jobs:
       - name: Rust tests
         run: cargo test --locked
         working-directory: src-tauri
+      - name: Detect a mounted FAT32 volume
+        if: runner.os == 'Linux'
+        working-directory: src-tauri
+        run: |
+          xvfb-run -a cargo test --locked linux::tests::virtual_display -- --ignored
+          truncate -s 128M "$RUNNER_TEMP/kindle.img"
+          sudo mkfs.vfat -F 32 -n Kindle "$RUNNER_TEMP/kindle.img"
+          sudo mkdir /mnt/Kindle
+          sudo mount -o loop "$RUNNER_TEMP/kindle.img" /mnt/Kindle
+          trap 'sudo umount /mnt/Kindle' EXIT
+          sudo udevadm settle
+          cargo test --locked linux::tests::mounted_volume -- --ignored
+      - if: runner.os == 'Linux'
+        run: npx tauri build -- --locked
+        env:
+          NO_STRIP: "true"
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Linux'
+        with:
+          name: kindle-manager-linux
+          if-no-files-found: error
+          path: |
+            src-tauri/target/release/bundle/deb/*.deb
+            src-tauri/target/release/bundle/appimage/*.AppImage
+      - name: Check both packages and open their windows on X11
+        if: runner.os == 'Linux'
+        working-directory: src-tauri/target/release/bundle
+        env:
+          NO_AT_BRIDGE: "1"
+          WEBKIT_DISABLE_DMABUF_RENDERER: "1"
+        run: |
+          dpkg-deb -x deb/*.deb "$RUNNER_TEMP/package"
+          chmod +x appimage/*.AppImage
+          for app in "$RUNNER_TEMP/package/usr/bin/kindle-manager" appimage/*.AppImage; do
+            echo "Opening $app"
+            xvfb-run -a -s "-screen 0 1600x1000x24" dbus-run-session -- bash -ec '
+              openbox &
+              wm=$!
+              APPIMAGE_EXTRACT_AND_RUN=1 "$1" &
+              pid=$!
+              trap "kill $pid $wm 2>/dev/null || true" EXIT
+              for i in {1..30}; do
+                sleep 1
+                kill -0 "$pid" || break
+                if xdotool search --onlyvisible --name "Kindle Manager"; then exit 0; fi
+              done
+              xwininfo -root -tree
+              exit 1
+            ' bash "$app"
+          done
+      - name: Build portable Windows release
+        if: runner.os == 'Windows' && github.event_name == 'push'
+        run: npx tauri build --no-bundle -- --locked
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Windows' && github.event_name == 'push'
+        with:
+          name: kindle-manager-windows
+          if-no-files-found: error
+          path: src-tauri/target/release/kindle-manager.exe
+
+  # Keep the protected branch's required check stable across matrix changes.
+  test:
+    needs: platform
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - run: test "${{ needs.platform.result }}" = success

@@ -20,6 +20,8 @@ export interface Reading {
 
 export interface Status {
   usb: boolean;
+  mountable?: boolean;
+  mount_id?: string | null;
   ssh: boolean;
   model?: string;
   code?: string;

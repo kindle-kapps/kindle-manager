@@ -58,7 +58,7 @@ pub fn component(name: &str) -> Result<&str> {
             && (reserved.starts_with("COM") || reserved.starts_with("LPT"))
             && reserved.as_bytes()[3].is_ascii_digit())
     {
-        return Err(fail(Code::InvalidWindowsFilename));
+        return Err(fail(Code::InvalidKindleFilename));
     }
     Ok(name)
 }

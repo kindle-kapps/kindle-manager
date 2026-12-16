@@ -131,8 +131,11 @@ pub trait DeviceTransport: Send + Sync {
     }
 }
 
+#[derive(Default)]
 pub struct Local {
     pub root: PathBuf,
+    #[cfg(target_os = "linux")]
+    pub _mount: Option<fs::File>,
 }
 
 impl Local {
@@ -258,16 +261,43 @@ impl DeviceTransport for Local {
 #[derive(Clone, Debug, Deserialize)]
 pub struct Usb {
     pub root: PathBuf,
+    #[cfg(target_os = "linux")]
+    #[serde(skip)]
+    pub mount_id: String,
     pub size: Option<u64>,
     pub free: Option<u64>,
     pub serial: Option<String>,
 }
 
-pub fn windows_command(name: &str) -> Command {
+impl Usb {
+    pub fn local(&self) -> Result<Local> {
+        #[cfg(target_os = "linux")]
+        {
+            crate::linux::open_mount(self).ok_or_else(|| fail(Code::UsbNotFound))
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            Ok(Local { root: self.root.clone() })
+        }
+    }
+}
+
+pub fn required_command(name: &str, missing: Code) -> Result<Command> {
+    #[cfg(target_os = "linux")]
+    return crate::linux::binary(name).map(Command::new).ok_or_else(|| fail(missing));
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = missing;
+        Ok(system_command(name))
+    }
+}
+
+pub fn system_command(name: &str) -> Command {
+    #[cfg(windows)]
     let name = match name {
         "powershell.exe" => system32("WindowsPowerShell/v1.0/powershell.exe"),
-        "curl.exe" => system32("curl.exe"),
-        "ssh-keygen.exe" => system32("OpenSSH/ssh-keygen.exe"),
+        "curl" => system32("curl.exe"),
+        "ssh-keygen" => system32("OpenSSH/ssh-keygen.exe"),
         other => PathBuf::from(other),
     };
     let mut command = Command::new(name);
@@ -279,6 +309,7 @@ pub fn windows_command(name: &str) -> Command {
     command
 }
 
+#[cfg(windows)]
 fn system32(relative: &str) -> PathBuf {
     std::env::var_os("SystemRoot")
         .map(PathBuf::from)
@@ -287,6 +318,10 @@ fn system32(relative: &str) -> PathBuf {
         .join(relative)
 }
 
+#[cfg(target_os = "linux")]
+pub use crate::linux::find_usb;
+
+#[cfg(not(target_os = "linux"))]
 pub fn find_usb() -> Option<Usb> {
     let script = r#"
         $ErrorActionPreference = 'Stop'
@@ -307,7 +342,7 @@ pub fn find_usb() -> Option<Usb> {
           }
         }
     "#;
-    let output = windows_command("powershell.exe")
+    let output = system_command("powershell.exe")
         .args(["-NoProfile", "-NonInteractive", "-Command", script])
         .output()
         .ok()?;
@@ -321,21 +356,28 @@ pub fn find_usb() -> Option<Usb> {
 }
 
 pub fn key_path() -> Result<PathBuf> {
-    Ok(PathBuf::from(
-        std::env::var_os("USERPROFILE")
-            .ok_or_else(|| fail(Code::WindowsProfileMissing))?,
-    )
-    .join(".ssh")
-    .join(KEY))
+    Ok(std::env::home_dir()
+        .ok_or_else(|| fail(Code::HomeMissing))?
+        .join(".ssh")
+        .join(KEY))
 }
 
 pub fn install_key(device: &dyn DeviceTransport, key: &Path) -> Result<()> {
-    fs::create_dir_all(
-        key.parent()
-            .ok_or_else(|| fail(Code::InvalidKeyFolder))?,
-    )?;
+    let folder = key.parent().ok_or_else(|| fail(Code::InvalidKeyFolder))?;
+    fs::create_dir_all(folder)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        if key.is_symlink() || folder.is_symlink() {
+            return Err(fail(Code::InvalidKeyFolder));
+        }
+        fs::set_permissions(folder, fs::Permissions::from_mode(0o700))?;
+        if key.is_file() {
+            fs::set_permissions(key, fs::Permissions::from_mode(0o600))?;
+        }
+    }
     if !key.is_file() {
-        let output = windows_command("ssh-keygen.exe")
+        let output = required_command("ssh-keygen", Code::KeygenMissing)?
             .args([
                 "-q",
                 "-t",
@@ -352,7 +394,7 @@ pub fn install_key(device: &dyn DeviceTransport, key: &Path) -> Result<()> {
             return Err(fail(Code::SshKeyCreationFailed));
         }
     }
-    let mut command = windows_command("ssh-keygen.exe");
+    let mut command = required_command("ssh-keygen", Code::KeygenMissing)?;
     let output = command.args(["-y", "-P", "", "-f"]).arg(key).output()?;
     if !output.status.success() {
         return Err(fail(Code::SshExistingKeyUnreadable));
@@ -849,6 +891,30 @@ impl Model {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn key_installation() -> Result<()> {
+        use std::os::unix::fs::PermissionsExt;
+        assert!(key_path()?.ends_with(".ssh/kindle_ed25519"));
+        assert!(required_command("km-no-such-command", Code::KeygenMissing).is_err());
+        let home = tempfile::tempdir()?;
+        let root = tempfile::tempdir()?;
+        let device = crate::device::Local {
+            root: root.path().to_owned(),
+            ..Default::default()
+        };
+        let folder = home.path().join(".ssh");
+        let key = folder.join("kindle_ed25519");
+        crate::device::install_key(&device, &key)?;
+        crate::device::install_key(&device, &key)?;
+        assert_eq!(folder.metadata()?.permissions().mode() & 0o777, 0o700);
+        assert_eq!(key.metadata()?.permissions().mode() & 0o777, 0o600);
+        let auth = fs::read_to_string(root.path().join("koreader/settings/SSH/authorized_keys"))?;
+        assert_eq!(auth.lines().count(), 1);
+        assert!(auth.starts_with("ssh-ed25519 "));
+        Ok(())
+    }
+
     #[test]
     fn model_codes() {
         let kt3 = Model::from_serial("G000K9DEMO000000").unwrap();

@@ -20,7 +20,16 @@
   },
   "bundle": {
     "active": false,
-    "targets": ["nsis"],
+    "targets": ["nsis", "deb", "appimage"],
+    "category": "Utility",
+    "publisher": "Kindle KApps",
+    "shortDescription": "Manage a Kindle with KOReader",
+    "linux": {
+      "deb": {
+        "depends": ["libwebkit2gtk-4.1-0", "libgtk-3-0", "openssh-client", "curl", "util-linux"],
+        "recommends": ["udisks2", "unrar | 7zip | libarchive-tools", "xdotool", "wtype"]
+      }
+    },
     "icon": ["icons/icon.ico", "icons/icon.png"],
     "windows": {"nsis": {"languages": ["Spanish"], "installMode": "currentUser"}}
   }

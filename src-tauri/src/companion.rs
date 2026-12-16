@@ -1,6 +1,6 @@
 use crate::{
     background,
-    device::{windows_command, DeviceTransport, Mode},
+    device::{DeviceTransport, Mode},
     messages::{fail, Code, Failure},
     App, Result, Shared,
 };
@@ -34,7 +34,18 @@ fn write(d: &dyn DeviceTransport, name: &str, bytes: &[u8]) -> Result<Value> {
 }
 
 fn metrics(interval: u32, status: &str) -> Result<Value> {
-    let out = windows_command("powershell.exe")
+    #[cfg(target_os = "linux")]
+    let mut m = crate::linux::metrics()?;
+    #[cfg(not(target_os = "linux"))]
+    let mut m = windows_metrics()?;
+    m["interval"] = interval.clamp(10, 3600).into();
+    m["status"] = status.chars().take(100).collect::<String>().into();
+    Ok(m)
+}
+
+#[cfg(not(target_os = "linux"))]
+fn windows_metrics() -> Result<Value> {
+    let out = crate::device::system_command("powershell.exe")
         .args([
             "-NoProfile",
             "-NonInteractive",
@@ -54,10 +65,7 @@ fn metrics(interval: u32, status: &str) -> Result<Value> {
     if !out.status.success() {
         return Err(invalid());
     }
-    let mut m: Value = serde_json::from_slice(&out.stdout)?;
-    m["interval"] = interval.clamp(10, 3600).into();
-    m["status"] = status.chars().take(100).collect::<String>().into();
-    Ok(m)
+    Ok(serde_json::from_slice(&out.stdout)?)
 }
 
 fn shortcut(action: &str) -> Option<&'static [u8]> {
@@ -98,6 +106,37 @@ fn press(keys: &[u8]) {
     }
 }
 
+fn dispatch(
+    batch: &str,
+    mut deliver: impl FnMut(&[u8]) -> Result<()>,
+    mut acknowledge: impl FnMut(&str) -> Result<()>,
+) -> Result<Value> {
+    let mut delivered = Vec::new();
+    let mut pending = Vec::new();
+    for line in batch.lines().take(8) {
+        let (id, action) = line.split_once(' ').ok_or_else(invalid)?;
+        if id.len() != 12 || !id.bytes().all(|c| c.is_ascii_digit()) {
+            return Err(invalid());
+        }
+        if let Some(keys) = shortcut(action) {
+            if !pending.is_empty() || deliver(keys).is_err() {
+                pending.push(action);
+                continue;
+            }
+            delivered.push(action);
+        }
+        acknowledge(id)?;
+    }
+    if !pending.is_empty() {
+        // Never replay shortcuts into a different focused window or session.
+        return Err(Code::RemoteBatchFailed.message()
+            .with("done", delivered.join(", "))
+            .with("pending", pending.join(", "))
+            .into());
+    }
+    Ok(json!(delivered.last()))
+}
+
 fn remote(app: &App, op: &str, dry: bool) -> Result<Value> {
     let mut state = REMOTE.lock().unwrap();
     if op == "stop" {
@@ -118,22 +157,28 @@ fn remote(app: &App, op: &str, dry: bool) -> Result<Value> {
         [ "$(cat kapps-remote.session)" = "{token}" ] || exit 1
         now=$(date +%s)
         if [ $((now - $(stat -c %Y kapps-remote.session))) -ge 6 ]; then touch kapps-remote.session; fi
+        count=0
         for f in kapps-remote-{token}-*; do
             [ -f "$f" ] && [ ! -L "$f" ] || break
-            if [ $((now - $(stat -c %Y "$f"))) -lt 4 ]; then head -c 16 "$f"; fi
-            rm -f "$f"
-        done"#),256,4)?;
-    let mut last = None;
-    for action in std::str::from_utf8(&raw)?.lines().take(8) {
-        if let Some(keys) = shortcut(action) {
+            id=${{f##*-}}
+            case "$id" in *[!0-9]*) continue;; esac
+            [ "${{#id}}" = 12 ] || continue
+            if [ $((now - $(stat -c %Y "$f"))) -ge 4 ]; then rm -f "$f"; continue; fi
+            action=$(head -c 16 "$f")
+            case "$action" in *[!a-z]*) action=invalid;; esac
+            printf '%s %s\n' "$id" "$action"
+            count=$((count + 1))
+            if [ "$count" = 8 ]; then break; fi
+        done"#), 512, 4)?;
+    dispatch(std::str::from_utf8(&raw)?, |keys| {
+        if !dry {
             #[cfg(windows)]
-            if !dry {
-                press(keys)
-            }
-            last = Some(action)
+            press(keys);
+            #[cfg(target_os = "linux")]
+            crate::linux::press(keys)?;
         }
-    }
-    Ok(json!(last))
+        Ok(())
+    }, |id| ssh.remove_file(&format!("{DIR}/kapps-remote-{token}-{id}")))
 }
 
 #[derive(Deserialize)]
@@ -272,9 +317,9 @@ pub async fn companion(
 mod tests {
     use super::*;
     #[test]
-    #[ignore = "requires a paired Windows PC and Kindle with no active remote session"]
+    #[ignore = "requires a paired PC and Kindle with no active remote session"]
     fn paired_reader() -> Result<()> {
-        let profile = std::path::PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap())
+        let profile = dirs::data_local_dir().ok_or_else(invalid)?
             .join("es.kindlemanager.desktop");
         let folder = tempfile::tempdir()?;
         let app = App::new(folder.path().join("test"))?;
@@ -305,6 +350,26 @@ mod tests {
         remote(&app, "stop", true)?;
         assert_eq!(result?, "next");
         Ok(())
+    }
+
+    #[test]
+    fn remote_acknowledges_only_delivered_shortcuts() {
+        let mut ack = Vec::new();
+        let mut attempts = 0;
+        let result = dispatch(
+            "000000000001 play\n000000000002 left\n000000000003 next\n",
+            |_| {
+                attempts += 1;
+                if attempts == 1 { Ok(()) } else { Err(invalid()) }
+            },
+            |id| { ack.push(id.to_owned()); Ok(()) },
+        );
+        let error = Failure::from_error(result.unwrap_err());
+        let data = serde_json::to_value(error).unwrap();
+        assert_eq!(data["params"]["done"], "play");
+        assert_eq!(data["params"]["pending"], "left, next");
+        assert_eq!(attempts, 2);
+        assert_eq!(ack, ["000000000001"]);
     }
 
     #[test]

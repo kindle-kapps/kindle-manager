@@ -1,0 +1,6 @@
+{"blockdevices":[
+ {"name":"sdb","serial":"ABCDEFGHIJKLMNOP&0","children":[{"name":"sdb1","fstype":"vfat","label":"Kindle","mountpoint":"/media/test/Kindle"}]},
+ {"name":"sdc1","fstype":"vfat","label":"KINDLE","serial":"bad","mountpoint":null},
+ {"name":"sdd1","fstype":"ext4","label":"Kindle"},
+ {"name":"sde1","fstype":"vfat","label":"Other"}
+]}
