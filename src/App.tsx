@@ -170,11 +170,11 @@ function AppContent({ preferences, ready, change, preferencesError }: {
       </main>
     </div>
     {editing && <Modal title={t('changeName')} close={() => setEditing(false)}><form className="flow" onSubmit={saveName}><label>{t('deviceName')}<input name="name" required maxLength={50} defaultValue={name} autoFocus/></label><div className="actions"><button type="button" className="secondary" onClick={() => setEditing(false)}>{t('cancel')}</button><button className="primary">{t('saveName')}</button></div></form></Modal>}
-    {setup && <Setup mode={preferences.mode} usb={status.usb} close={() => setSetup(false)} test={address => update(preferences.mode, true, address)} success={() => setMessage('sshVerified')}/>}
+    {setup && <Setup mode={preferences.mode} usb={status.usb} mountable={status.mountable} close={() => setSetup(false)} test={address => update(preferences.mode, true, address)} success={() => setMessage('sshVerified')}/>}
   </div>;
 }
 
-function Setup({ mode, usb, close, test, success }: { mode: Mode; usb: boolean; close: () => void; test: (address?: string) => Promise<boolean>; success: () => void }) {
+function Setup({ mode, usb, mountable, close, test, success }: { mode: Mode; usb: boolean; mountable?: boolean; close: () => void; test: (address?: string) => Promise<boolean>; success: () => void }) {
   const t = useT();
   const [address, setAddress] = useState('');
   const [feedback, setFeedback] = useState<Key>();
@@ -192,7 +192,7 @@ function Setup({ mode, usb, close, test, success }: { mode: Mode; usb: boolean; 
   }
 
   return <Modal title={t('connectionSetup')} close={close}><ol className="steps">
-    <li><div><strong>{t('connectUsbCable')}</strong><p>{t('setupUsbInstructions')}</p>{usb && <span className="tag enabled"><i/>{t('usbDetected')}</span>}</div></li>
+    <li><div><strong>{t('connectUsbCable')}</strong><p>{t('setupUsbInstructions')}</p>{mountable && !usb && <button className="secondary" disabled={busy} onClick={() => void perform(async () => { await call('mount_usb'); setFeedback('usbDetected'); await test(); })}>{t('mountUsb')}</button>}{usb && <span className="tag enabled"><i/>{t('usbDetected')}</span>}</div></li>
     <li><div><strong>{t('installPublicKey')}</strong><p>{t('setupKeyInstructions')}</p>
       <button className="secondary" disabled={busy} onClick={() => void perform(async () => { await call('setup_key', { mode, relink }); setFeedback('publicKeyInstalled'); })}>{t('installKeyViaUsb')}</button>
       {mode === 'device' && <label className="check"><input type="checkbox" checked={relink} onChange={event => setRelink(event.target.checked)}/>{t('relinkSsh')}</label>}

@@ -1,6 +1,6 @@
 use crate::{
     background,
-    device::{system_command, DeviceTransport, Mode},
+    device::{DeviceTransport, Mode},
     messages::{fail, Code, Failure},
     App, Result, Shared,
 };
@@ -34,7 +34,18 @@ fn write(d: &dyn DeviceTransport, name: &str, bytes: &[u8]) -> Result<Value> {
 }
 
 fn metrics(interval: u32, status: &str) -> Result<Value> {
-    let out = system_command("powershell.exe")
+    #[cfg(target_os = "linux")]
+    let mut m = crate::linux::metrics()?;
+    #[cfg(not(target_os = "linux"))]
+    let mut m = windows_metrics()?;
+    m["interval"] = interval.clamp(10, 3600).into();
+    m["status"] = status.chars().take(100).collect::<String>().into();
+    Ok(m)
+}
+
+#[cfg(not(target_os = "linux"))]
+fn windows_metrics() -> Result<Value> {
+    let out = crate::device::system_command("powershell.exe")
         .args([
             "-NoProfile",
             "-NonInteractive",
@@ -54,10 +65,7 @@ fn metrics(interval: u32, status: &str) -> Result<Value> {
     if !out.status.success() {
         return Err(invalid());
     }
-    let mut m: Value = serde_json::from_slice(&out.stdout)?;
-    m["interval"] = interval.clamp(10, 3600).into();
-    m["status"] = status.chars().take(100).collect::<String>().into();
-    Ok(m)
+    Ok(serde_json::from_slice(&out.stdout)?)
 }
 
 fn shortcut(action: &str) -> Option<&'static [u8]> {
@@ -126,9 +134,11 @@ fn remote(app: &App, op: &str, dry: bool) -> Result<Value> {
     let mut last = None;
     for action in std::str::from_utf8(&raw)?.lines().take(8) {
         if let Some(keys) = shortcut(action) {
-            #[cfg(windows)]
             if !dry {
-                press(keys)
+                #[cfg(windows)]
+                press(keys);
+                #[cfg(target_os = "linux")]
+                crate::linux::press(keys)?;
             }
             last = Some(action)
         }
@@ -272,9 +282,9 @@ pub async fn companion(
 mod tests {
     use super::*;
     #[test]
-    #[ignore = "requires a paired Windows PC and Kindle with no active remote session"]
+    #[ignore = "requires a paired PC and Kindle with no active remote session"]
     fn paired_reader() -> Result<()> {
-        let profile = std::path::PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap())
+        let profile = std::path::PathBuf::from(std::env::var_os("KM_DATA_DIR").ok_or_else(invalid)?)
             .join("es.kindlemanager.desktop");
         let folder = tempfile::tempdir()?;
         let app = App::new(folder.path().join("test"))?;

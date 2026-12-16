@@ -3,6 +3,8 @@
 mod covers;
 mod companion;
 mod device;
+#[cfg(target_os = "linux")]
+mod linux;
 mod jobs;
 mod library;
 mod lua;
@@ -336,6 +338,20 @@ async fn device_status(
 }
 
 #[tauri::command]
+async fn mount_usb(app: Shared<'_>) -> std::result::Result<(), Failure> {
+    background(app, |app| {
+        let _guard = app.discovery.lock().unwrap();
+        #[cfg(target_os = "linux")]
+        {
+            *app.usb.lock().unwrap() = Some(linux::mount()?);
+            Ok(())
+        }
+        #[cfg(not(target_os = "linux"))]
+        Err(fail(Code::MountFailed))
+    }).await
+}
+
+#[tauri::command]
 async fn setup_key(app: Shared<'_>, mode: Mode, relink: bool) -> std::result::Result<(), Failure> {
     background(app, move |app| {
         if mode == Mode::Simulator {
@@ -379,6 +395,7 @@ fn main() {
             save_preferences,
             device_status,
             setup_key,
+            mount_usb,
             screen::live_frame,
             screen::save_frame,
             screen::refresh_eink,
