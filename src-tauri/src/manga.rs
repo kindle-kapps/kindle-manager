@@ -223,10 +223,39 @@ fn reader_name(path: &Path) -> &str {
     path.file_name().and_then(|n| n.to_str()).unwrap_or_default()
 }
 
+fn member_arg(reader: &str, name: &str) -> String {
+    if reader != "bsdtar" {
+        return name.to_owned();
+    }
+    let mut literal = String::new();
+    for ch in name.chars() {
+        if matches!(ch, '\\' | '[' | ']' | '*' | '?') {
+            literal.push('\\');
+        }
+        literal.push(ch);
+    }
+    literal
+}
+
+#[cfg(target_os = "linux")]
+fn limit_output(command: &mut std::process::Command) {
+    use std::os::unix::process::CommandExt;
+    // Only the extractor inherits this hard limit. setrlimit is async-signal-safe.
+    unsafe {
+        command.pre_exec(|| {
+            let limit = libc::rlimit { rlim_cur: PAGE_LIMIT as _, rlim_max: PAGE_LIMIT as _ };
+            if libc::setrlimit(libc::RLIMIT_FSIZE, &limit) != 0 {
+                return Err(std::io::Error::last_os_error());
+            }
+            Ok(())
+        });
+    }
+}
+
 fn entry_name<'a>(reader: &str, line: &'a str) -> Option<&'a str> {
     match reader {
         "7z" | "7zz" => line.strip_prefix("Path = "),
-        "unrar-free" => Some(line.trim()),
+        "unrar-free" => line.strip_prefix(' '),
         _ => Some(line),
     }
 }
@@ -366,10 +395,13 @@ impl Source {
             }
             Self::Cbr(executable, archive, p) => {
                 let reader = reader_name(executable);
+                #[cfg(target_os = "linux")]
                 if reader == "unrar-free" {
                     // This reader has no stdout mode. Extract one flat file in isolation.
                     let dir = tempfile::tempdir()?;
-                    let status = std::process::Command::new(executable)
+                    let mut command = std::process::Command::new(executable);
+                    limit_output(&mut command);
+                    let status = command
                         .current_dir(dir.path())
                         .args(["--extract", "--extract-no-paths", "--"])
                         .arg(archive.canonicalize()?)
@@ -391,7 +423,7 @@ impl Source {
                         _ => &["p", "-inul", "-p-", "-idq", "--"],
                     })
                     .arg(archive)
-                    .arg(&p[index])
+                    .arg(member_arg(reader, &p[index]))
                     .stdin(Stdio::null())
                     .stdout(Stdio::piped())
                     .stderr(Stdio::null())
@@ -670,7 +702,22 @@ mod tests {
     fn reader_listings() {
         assert_eq!(super::entry_name("7zz", "Path = art/1.jpg"), Some("art/1.jpg"));
         assert_eq!(super::entry_name("7z", "Size = 400"), None);
-        assert_eq!(super::entry_name("unrar-free", "  page 1.png  "), Some("page 1.png"));
+        let name = " page 1.png ";
+        assert_eq!(entry_name("unrar-free", &format!(" {name}")), Some(name));
+        assert_eq!(member_arg("bsdtar", "page[1].png"), r"page\[1\].png");
+        assert_eq!(member_arg("7z", "page[1].png"), "page[1].png");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn extractor_file_limit() {
+        let file = tempfile::tempfile().unwrap();
+        let mut cmd = std::process::Command::new("head");
+        cmd.args(["-c", &(PAGE_LIMIT + 1).to_string(), "/dev/zero"])
+            .stdout(file.try_clone().unwrap());
+        limit_output(&mut cmd);
+        assert!(!cmd.status().unwrap().success());
+        assert!(file.metadata().unwrap().len() <= PAGE_LIMIT);
     }
 
     use super::*;
