@@ -205,6 +205,33 @@ pub fn mobi_cover<S: Read + Seek>(source: &mut S, limit: u64) -> Result<Option<V
     Ok(None)
 }
 
+#[cfg(target_os = "linux")]
+fn unrar() -> Result<PathBuf> {
+    for name in ["unrar", "unrar-free", "7z", "7zz", "bsdtar"] {
+        if let Some(path) = crate::linux::binary(name) {
+            // Debian's unrar alternative can point to unrar-free.
+            if name == "unrar" && path.canonicalize()?.ends_with("unrar-free") {
+                return Ok(path.canonicalize()?);
+            }
+            return Ok(path);
+        }
+    }
+    Err(fail(Code::LinuxReaderMissing))
+}
+
+fn reader_name(path: &Path) -> &str {
+    path.file_name().and_then(|n| n.to_str()).unwrap_or_default()
+}
+
+fn entry_name<'a>(reader: &str, line: &'a str) -> Option<&'a str> {
+    match reader {
+        "7z" | "7zz" => line.strip_prefix("Path = "),
+        "unrar-free" => Some(line.trim()),
+        _ => Some(line),
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
 fn unrar() -> Result<PathBuf> {
     let mut folders = [
         std::env::var_os("ProgramFiles"),
@@ -278,7 +305,14 @@ impl Source {
             "cbr" => {
                 let executable = unrar()?;
                 let output = system_command(executable.to_string_lossy().as_ref())
-                    .args(["lb", "-p-", "-scul", "--"])
+                    .args(match reader_name(&executable) {
+                        "7z" | "7zz" => &["l", "-slt", "-ba", "--"][..],
+                        "bsdtar" => &["-tf"],
+                        "unrar-free" => &["--list", "--"],
+                        "unrar" => &["lb", "-p-", "--"],
+                        _ => &["lb", "-p-", "-scul", "--"],
+                    })
+                    .stdin(Stdio::null())
                     .arg(path)
                     .output()?;
                 if !output.status.success() {
@@ -295,6 +329,7 @@ impl Source {
                 };
                 let mut entries = text
                     .lines()
+                    .filter_map(|line| entry_name(reader_name(&executable), line))
                     .filter(|name| {
                         image(name)
                             && !name.contains(['*', '?'])
@@ -330,8 +365,31 @@ impl Source {
                 bounded(file.take(length))
             }
             Self::Cbr(executable, archive, p) => {
+                let reader = reader_name(executable);
+                if reader == "unrar-free" {
+                    // This reader has no stdout mode. Extract one flat file in isolation.
+                    let dir = tempfile::tempdir()?;
+                    let status = std::process::Command::new(executable)
+                        .current_dir(dir.path())
+                        .args(["--extract", "--extract-no-paths", "--"])
+                        .arg(archive.canonicalize()?)
+                        .arg(&p[index])
+                        .stdin(Stdio::null())
+                        .stdout(Stdio::null())
+                        .status()?;
+                    let name = Path::new(&p[index]).file_name().ok_or_else(|| fail(Code::CbrExtractFailed))?;
+                    let page = dir.path().join(name);
+                    if !status.success() || !page.symlink_metadata()?.is_file() {
+                        return Err(fail(Code::CbrExtractFailed));
+                    }
+                    return bounded(File::open(page)?);
+                }
                 let mut child = system_command(executable.to_string_lossy().as_ref())
-                    .args(["p", "-inul", "-p-", "-idq", "--"])
+                    .args(match reader {
+                        "7z" | "7zz" => &["x", "-so", "-spd", "--"][..],
+                        "bsdtar" => &["-xOf"],
+                        _ => &["p", "-inul", "-p-", "-idq", "--"],
+                    })
                     .arg(archive)
                     .arg(&p[index])
                     .stdin(Stdio::null())
@@ -608,6 +666,13 @@ pub async fn manga_convert(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn reader_listings() {
+        assert_eq!(super::entry_name("7zz", "Path = art/1.jpg"), Some("art/1.jpg"));
+        assert_eq!(super::entry_name("7z", "Size = 400"), None);
+        assert_eq!(super::entry_name("unrar-free", "  page 1.png  "), Some("page 1.png"));
+    }
+
     use super::*;
     #[test]
     fn mobi_skips_exth_thumbnail_and_rejects_drm() {
