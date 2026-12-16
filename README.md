@@ -2,14 +2,24 @@
 
 English · [Español](README.es.md)
 
-Desktop app for 64-bit Windows 11 that manages a Kindle running KOReader over USB or Wi-Fi. Live screen capture supports the 8th-generation Kindle Basic, including serial code `0K9`.
+Desktop app for 64-bit Windows 11 and Linux that manages a Kindle running KOReader over USB or Wi-Fi. Live screen capture supports the 8th-generation Kindle Basic, including serial code `0K9`.
 
 ## Get started
+
+### Linux
+
+Download the CI bundle and install with `sudo apt install ./kindle-manager*.deb` (Debian/Ubuntu) or run `chmod +x *.AppImage` and open the AppImage (also for Fedora/Arch). For AppImage install curl, util-linux, OpenSSH client and FUSE 2. For CBR install unrar, unrar-free, 7zip with RAR support or bsdtar.
+
+Exit KOReader and mount the Kindle FAT32 volume in your file manager or use **Mount Kindle** (udisks2). Continue at step 2 below. K-Remote needs xdotool on X11 or wtype on Wayland. Compositors without virtual keyboard support require an X11 session. Screen sharing depends on WebKit and desktop permissions.
+
+To build, install Node, Rust and the Ubuntu development packages in `.github/workflows/ci.yml`, then run `npm ci` and `npx tauri build`. Look under `src-tauri/target/release/bundle`.
+
+### Windows and shared setup
 
 1. Download `Kindle-Manager-<version>.exe` from [Releases](https://github.com/kindle-kapps/kindle-manager/releases/latest) and double-click it. No installer needed. The executable is not signed, so Windows SmartScreen may warn you: choose **More info → Run anyway**.
 2. To explore the app without connecting a Kindle, choose **Simulator** in the sidebar's mode selector.
 3. To pair a Kindle, choose **Device** and open **Connection setup**.
-4. Exit KOReader using its own menu and connect a USB data cable. Select **Install key via USB**. Kindle Manager uses the existing ed25519 key in your Windows profile or creates one and copies the public key to the Kindle.
+4. Exit KOReader using its own menu and connect a USB data cable. Select **Install key via USB**. Kindle Manager uses the existing ed25519 key in your home directory or creates one and copies the public key to the Kindle.
 5. Unplug the cable, open KOReader, and enable **Settings → Network → SSH server**. Make sure the PC and Kindle are on the same Wi-Fi network and select **Test connection**.
 6. The app remembers the IP address and checks the Kindle's SSH identity on later connections. If the identity changes after reinstalling KOReader, connect the USB cable and pair it again in connection setup.
 
@@ -23,7 +33,7 @@ The app uses the Windows WebView2 runtime. Opening CBR files requires UnRAR or W
 | --- | --- |
 | 1 · Device | Open **My Kindle** in simulator mode, change its name, and show or hide its serial number. On hardware, connect USB with KOReader closed, or enable SSH and select **Find my Kindle**. The dashboard checks status every ten seconds. |
 | 2 · Screen | In **Live screen**, adjust the scale, pause, resume, and save a PNG. Capture on the 0K9 uses grayscale, 600 × 800 pixels, and 608 bytes per row. The app requests a frame every 550 ms when the Kindle and the network respond in time. |
-| 3 · Library | Open the library and enter a section from its folder preview. Select a cover to view its details, move the book, or rename it. Add a file or drag it in from Windows Explorer. **Cleanup** collects macOS auxiliary files and Amazon error reports. |
+| 3 · Library | Open the library and enter a section from its folder preview. Select a cover to view its details, move the book, or rename it. Add a file or drag it in from your file manager. **Cleanup** collects macOS auxiliary files and Amazon error reports. |
 | 4 · Manga | Select a CBZ or an image folder, turn on double-page splitting, and select **Preview**. Save a CBZ on your PC or convert it and send it to the library. The queue processes multiple volumes in parallel. |
 | 5 · Settings | In **KOReader settings**, change a reading option, review the summary, and save. Open **Backups** to restore earlier values. On a real Kindle, saving settings restarts KOReader. If SSH is off when it reopens, enable it again. |
 | 6 · Tools | In the simulator, create and restore a ZIP, export sample highlights, and open the reading charts. To restore a ZIP on a real Kindle, close KOReader and use USB. To change the Amazon block, connect to the Kindle over SSH. |
@@ -33,7 +43,7 @@ The simulator stores its data in the app's local profile. It includes a book wit
 
 ## Hardware and formats
 
-- **USB.** Windows identifies the Kindle FAT32 volume associated with the Amazon USB device. If KOReader is open, exit it and reconnect the cable to make the volume appear.
+- **USB.** On Windows the app identifies the Kindle FAT32 volume associated with the Amazon USB device. If KOReader is open, exit it and reconnect the cable to make the volume appear.
 - **Wi-Fi.** The app connects over SSH as `root` on port 2222 using key authentication. It tries the saved IP address and, when you request a search, looks for that port on the PC's private /24 network. The client opens SSH channels to read or transfer files independently of SFTP.
 - **Library.** Each folder appears as a library section with a preview of up to four items. Search filters the current section. Covers can come from KOReader, the first valid page of a CBZ, or the embedded cover in a DRM-free EPUB or MOBI/AZW3. Books without an image display a cover with their title. Store KFX and AZW files are marked as protected. [EPUB cover metadata](https://kb.daisy.org/publishing/docs/epub/cover), [MOBI metadata](https://github.com/kovidgoyal/calibre/blob/master/format_docs/pdb/mobi.txt).
 - **Manga.** MOBI files must come from KCC and be DRM-free. Pages are sorted naturally, fitted to 600 × 800 without stretching, and stored as quality-88 JPEGs in an uncompressed CBZ. Double pages are split from right to left. Sending a volume also creates its reading settings in its `.sdr` folder.
@@ -58,7 +68,7 @@ Extend the codes in `Model::from_serial` in [device.rs](src-tauri/src/device.rs)
 
 ### App store for KOReader
 
-**K-Apps → PC connection** uses the paired SSH session. Start K-Dashboard to send system metrics. For screen sharing, select a window in Manager and open **K-Dashboard → PC screen** on the Kindle. Tap the image to leave the viewer. Click **Stop** on the PC to end sharing. This mirrors a source every 3–60 seconds at 600 × 800 in 16 shades of gray. It does not extend the Windows desktop. A dropped connection can leave the last frame in `koreader/settings/kapps-screen.png`.
+**K-Apps → PC connection** uses the paired SSH session. Start K-Dashboard to send system metrics. For screen sharing, select a window in Manager and open **K-Dashboard → PC screen** on the Kindle. Tap the image to leave the viewer. Click **Stop** on the PC to end sharing. This mirrors a source every 3–60 seconds at 600 × 800 in 16 shades of gray. It does not extend the PC desktop. A dropped connection can leave the last frame in `koreader/settings/kapps-screen.png`.
 
 K-Remote starts in test mode. Stop it and uncheck the test option to send fixed shortcuts to the active window. K-Clipboard exchanges up to 32 KiB of text. Use **To PC** on the reader before receiving. Clear exchange files on the Kindle when done. A dot in the sidebar marks active services. You can switch sections while they run.
 

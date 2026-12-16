@@ -2,14 +2,24 @@
 
 [English](README.md) · Español
 
-Aplicación de escritorio para Windows 11 de 64 bits. Gestiona un Kindle con KOReader por USB o por wifi. La captura en vivo está preparada para el Kindle Basic de 8.ª generación, incluido el código de serie `0K9`.
+Aplicación de escritorio para Windows 11 de 64 bits y Linux. Gestiona un Kindle con KOReader por USB o por wifi. La captura en vivo está preparada para el Kindle Basic de 8.ª generación, incluido el código de serie `0K9`.
 
 ## Abrir y empezar
+
+### Linux
+
+Descarga los paquetes de la CI e instala con `sudo apt install ./kindle-manager*.deb` (Debian/Ubuntu) o ejecuta `chmod +x *.AppImage` y abre la AppImage (también para Fedora/Arch). Para AppImage instala curl, util-linux, el cliente OpenSSH y FUSE 2. Para CBR instala unrar, unrar-free, 7zip con soporte RAR o bsdtar.
+
+Sal de KOReader y monta el volumen FAT32 Kindle con el gestor de archivos o **Montar Kindle** (udisks2). Continúa en el paso 2. K-Remote requiere xdotool en X11 o wtype en Wayland. Si el compositor no admite teclados virtuales, usa X11. Compartir pantalla depende de WebKit y los permisos del escritorio.
+
+Para compilar instala Node, Rust y los paquetes de desarrollo de Ubuntu de `.github/workflows/ci.yml`. Ejecuta `npm ci` y `npx tauri build`. Busca los paquetes en `src-tauri/target/release/bundle`.
+
+### Windows y configuración común
 
 1. Descarga `Kindle-Manager-<versión>.exe` desde [Releases](https://github.com/kindle-kapps/kindle-manager/releases/latest) y ábrelo con doble clic. No necesita instalador. El ejecutable no está firmado, así que Windows SmartScreen puede avisar: elige **Más información → Ejecutar de todas formas**.
 2. Para explorar la aplicación sin conectar el lector, elige **Simulador** en el selector de modo de la barra lateral.
 3. Para vincular el Kindle, elige **Dispositivo** y abre **Asistente de conexión**.
-4. Sal de KOReader desde su propio menú y conecta un cable USB de datos. Pulsa **Instalar clave por USB**. Kindle Manager utiliza la clave ed25519 existente de tu perfil de Windows o crea una nueva y copia la parte pública al Kindle.
+4. Sal de KOReader desde su propio menú y conecta un cable USB de datos. Pulsa **Instalar clave por USB**. Kindle Manager utiliza la clave ed25519 existente de tu carpeta personal o crea una nueva y copia la parte pública al Kindle.
 5. Desconecta el cable, abre KOReader y activa **Ajustes → Red → SSH server**. Comprueba que el PC y el Kindle estén en la misma red wifi y pulsa **Probar conexión**.
 6. La app recuerda la IP y comprueba la identidad SSH del Kindle en conexiones posteriores. Si la identidad cambia después de reinstalar KOReader, vuelve a vincularlo desde el asistente con el cable USB conectado.
 
@@ -23,7 +33,7 @@ La aplicación usa el entorno de ejecución WebView2 de Windows. Para abrir CBR 
 | --- | --- |
 | 1 · Dispositivo | Abre **Mi Kindle** en el simulador, cambia el nombre y muestra u oculta la serie. Para hardware, conecta el USB con KOReader cerrado o activa SSH y pulsa **Buscar mi Kindle**. El panel consulta el estado cada diez segundos. |
 | 2 · Pantalla | En **Pantalla en vivo**, ajusta la escala, pausa, reanuda y guarda un PNG. La captura del 0K9 usa escala de grises, 600 × 800 píxeles y 608 bytes por fila. Solicita una captura cada 550 ms si el Kindle y la red responden a tiempo. |
-| 3 · Biblioteca | Abre la estantería y entra en una sección desde la vista previa de su carpeta. Pulsa una portada para ver su ficha, mover el libro o renombrarlo. Añade un archivo o arrástralo desde el Explorador de Windows. **Limpieza** agrupa los archivos auxiliares de macOS e informes de Amazon. |
+| 3 · Biblioteca | Abre la estantería y entra en una sección desde la vista previa de su carpeta. Pulsa una portada para ver su ficha, mover el libro o renombrarlo. Añade un archivo o arrástralo desde el gestor de archivos. **Limpieza** agrupa los archivos auxiliares de macOS e informes de Amazon. |
 | 4 · Manga | Selecciona un CBZ o una carpeta de imágenes, activa la división de páginas dobles y pulsa **Vista previa**. Guarda un CBZ en el PC o conviértelo y envíalo a la biblioteca. La cola procesa varios tomos en paralelo. |
 | 5 · Ajustes | En **Ajustes de KOReader**, modifica una opción de lectura, revisa el resumen y guarda. Abre **Copias** para restaurar los valores anteriores. En el Kindle real, guardar ajustes reinicia KOReader. Reactiva su servidor SSH si queda apagado al abrir de nuevo. |
 | 6 · Herramientas | En el simulador, crea y restaura un ZIP, exporta los subrayados de muestra y abre los gráficos de lectura. Para restaurar un ZIP en el Kindle real, cierra KOReader y usa USB. Para cambiar el bloqueo de Amazon, el Kindle debe estar conectado por SSH. |
@@ -33,7 +43,7 @@ El simulador guarda sus propios datos en el perfil local de la aplicación. Incl
 
 ## Hardware y formatos
 
-- **USB.** Windows identifica el volumen FAT32 Kindle asociado al dispositivo USB de Amazon. Con KOReader abierto, sal de la aplicación y reconecta el cable para que aparezca el volumen.
+- **USB.** En Windows la aplicación identifica el volumen FAT32 Kindle asociado al dispositivo USB de Amazon. Con KOReader abierto, sal de la aplicación y reconecta el cable para que aparezca el volumen.
 - **Wifi.** Se usa SSH como `root` en el puerto 2222 con autenticación por clave. La búsqueda prueba la IP guardada y, cuando se solicita una búsqueda, busca ese puerto en la red privada /24 del PC. El cliente abre canales SSH para leer o transferir archivos sin depender de un servidor SFTP.
 - **Biblioteca.** Cada carpeta se presenta como una sección de la estantería con una vista previa de hasta cuatro elementos. La búsqueda filtra la sección actual. Las portadas pueden venir de KOReader, de la primera página válida de un CBZ o de la portada incluida en un EPUB o MOBI/AZW3 sin DRM. Los libros sin imagen tienen una cubierta con su título. Los archivos KFX y AZW de la tienda aparecen protegidos. [Metadatos de portada en EPUB](https://kb.daisy.org/publishing/docs/epub/cover), [metadatos MOBI](https://github.com/kovidgoyal/calibre/blob/master/format_docs/pdb/mobi.txt).
 - **Manga.** Los MOBI deben proceder de KCC y estar sin protección. Las páginas se ordenan de forma natural, se ajustan a 600 × 800 sin deformar y se guardan como JPEG de calidad 88 dentro de un CBZ sin compresión. Las dobles se dividen de derecha a izquierda. El envío crea también los ajustes del tomo en su carpeta `.sdr`.
@@ -58,7 +68,7 @@ Amplía los códigos de `Model::from_serial` en [device.rs](src-tauri/src/device
 
 ### Tienda de apps para KOReader
 
-En **K-Apps → Conexión con PC** puedes iniciar K-Dashboard para enviar estadísticas mediante el SSH ya emparejado. Para compartir pantalla, elige una ventana en Manager y abre **K-Dashboard → Pantalla del PC** en el Kindle. Toca la imagen para salir del visor. Pulsa **Detener** en el PC para dejar de compartir. Se refleja la imagen cada 3–60 segundos a 600 × 800 en 16 tonos de gris. El escritorio de Windows conserva su tamaño. Si se pierde la conexión puede quedar el último fotograma en `koreader/settings/kapps-screen.png`.
+En **K-Apps → Conexión con PC** puedes iniciar K-Dashboard para enviar estadísticas mediante el SSH ya emparejado. Para compartir pantalla, elige una ventana en Manager y abre **K-Dashboard → Pantalla del PC** en el Kindle. Toca la imagen para salir del visor. Pulsa **Detener** en el PC para dejar de compartir. Se refleja la imagen cada 3–60 segundos a 600 × 800 en 16 tonos de gris. El escritorio del PC conserva su tamaño. Si se pierde la conexión puede quedar el último fotograma en `koreader/settings/kapps-screen.png`.
 
 K-Remote arranca en modo de prueba. Detén el mando y desmarca la prueba para enviar los atajos predefinidos a la ventana activa. K-Clipboard intercambia hasta 32 KiB de texto. Pulsa **Hacia PC** en el lector antes de recibir. Puedes borrar los archivos de intercambio desde el Kindle. Un punto en la barra lateral indica que hay servicios activos. Puedes cambiar de sección mientras funcionan.
 
