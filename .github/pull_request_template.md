@@ -16,6 +16,6 @@ Write "No visible change" only when nothing on screen changes. -->
 
 - [ ] One feature or one fix in this PR
 - [ ] Tests added or updated for the change
-- [ ] `npm run build && cargo test (in src-tauri)` passes locally
+- [ ] `npm run build && cargo test --manifest-path src-tauri/Cargo.toml` passes locally
 - [ ] New UI strings added to every language (npm run check:i18n)
 - [ ] README.md and README.es.md updated if behavior or setup changed
