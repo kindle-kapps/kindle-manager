@@ -1,0 +1,43 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+language: es-ES
+
+reviews:
+  profile: chill            # "assertive" = more nitpicks; chill is friendlier for new contributors
+  request_changes_workflow: false
+  high_level_summary: true
+  poem: false
+  review_status: true
+  auto_review:
+    enabled: true
+    drafts: false
+    ignore_title_keywords: ["WIP", "wip"]
+  path_filters:
+    - "!dist/**"
+    - "!release/**"
+    - "!node_modules/**"
+    - "!**/package-lock.json"
+    - "!src-tauri/Cargo.lock"
+    - "!src-tauri/gen/**"
+  path_instructions:
+    - path: "src-tauri/**/*.rs"
+      instructions: >-
+        Tauri backend. Check that commands exposed to the frontend validate
+        paths (no path traversal outside the Kindle mount), never unwrap() on
+        user/device input, and return errors instead of panicking.
+    - path: "src-tauri/tauri.conf.json"
+      instructions: >-
+        Flag any widening of capabilities, allowlists, CSP or filesystem scope.
+    - path: "src/**/*.{ts,tsx}"
+      instructions: >-
+        Frontend. Keep UI strings translatable (i18n), no secrets, no direct
+        shell calls.
+  tools:
+    clippy:
+      enabled: true
+    eslint:
+      enabled: true
+    gitleaks:
+      enabled: true
+
+chat:
+  auto_reply: true
