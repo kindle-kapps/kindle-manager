@@ -128,7 +128,7 @@ fn download() -> Result<Vec<Package>> {
             "30",
             "--max-filesize",
             "12582912",
-            "https://codeload.github.com/u0f/koreader-apps/zip/refs/heads/main",
+            "https://codeload.github.com/kindle-kapps/koreader-apps/zip/refs/heads/main",
         ])
         .output()?;
     if !out.status.success() {

@@ -6,7 +6,7 @@ Desktop app for 64-bit Windows 11 that manages a Kindle running KOReader over US
 
 ## Get started
 
-1. Download `Kindle-Manager-<version>.exe` from [Releases](https://github.com/u0f/kindle-manager/releases/latest) and double-click it. No installer needed. The executable is not signed, so Windows SmartScreen may warn you: choose **More info → Run anyway**.
+1. Download `Kindle-Manager-<version>.exe` from [Releases](https://github.com/kindle-kapps/kindle-manager/releases/latest) and double-click it. No installer needed. The executable is not signed, so Windows SmartScreen may warn you: choose **More info → Run anyway**.
 2. To explore the app without connecting a Kindle, choose **Simulator** in the sidebar's mode selector.
 3. To pair a Kindle, choose **Device** and open **Connection setup**.
 4. Exit KOReader using its own menu and connect a USB data cable. Select **Install key via USB**. Kindle Manager uses the existing ed25519 key in your Windows profile or creates one and copies the public key to the Kindle.
@@ -62,7 +62,7 @@ Extend the codes in `Model::from_serial` in [device.rs](src-tauri/src/device.rs)
 
 K-Remote starts in test mode. Stop it and uncheck the test option to send fixed shortcuts to the active window. K-Clipboard exchanges up to 32 KiB of text. Use **To PC** on the reader before receiving. Clear exchange files on the Kindle when done. A dot in the sidebar marks active services. You can switch sections while they run.
 
-**App catalog** installs the bundled apps over USB or SSH. **Check GitHub** downloads the public [koreader-apps](https://github.com/u0f/koreader-apps) catalog for this session and keeps newer bundled versions. Review app details before installation. Uninstall moves the plugin into `koreader/km-removed`. Restart KOReader from its menu after installing, updating or removing apps. **Launcher** sends the selected language, layout, sort and version settings. Close and reopen K-Apps to apply them.
+**App catalog** installs the bundled apps over USB or SSH. **Check GitHub** downloads the public [koreader-apps](https://github.com/kindle-kapps/koreader-apps) catalog for this session and keeps newer bundled versions. Review app details before installation. Uninstall moves the plugin into `koreader/km-removed`. Restart KOReader from its menu after installing, updating or removing apps. **Launcher** sends the selected language, layout, sort and version settings. Close and reopen K-Apps to apply them.
 
 To rebuild the embedded catalog after staging the plugins and their index, run `python scripts/catalog.py PATH_TO_KAPPS`. The output is `src-tauri/resources/catalog.zip`.
 

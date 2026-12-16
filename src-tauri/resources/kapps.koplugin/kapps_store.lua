@@ -1,5 +1,5 @@
 --[[--
-Tienda de Apps: lista las apps del repositorio u0f/koreader-apps y las instala.
+Tienda de Apps: lista las apps del repositorio kindle-kapps/koreader-apps y las instala.
 
 Descubrimiento: el repositorio publica un índice, apps.json (lo genera
 tools/build_index.py), con el nombre, la descripción, la versión, el autor, el
@@ -61,7 +61,7 @@ local function _(s)
 end
 
 local SCREEN_NAME = "kapps_store_screen"
-local REPO = "u0f/koreader-apps"
+local REPO = "kindle-kapps/koreader-apps"
 local RAW = "https://raw.githubusercontent.com/" .. REPO .. "/main/"
 local ICON_CACHE = DataStorage:getDataDir() .. "/cache/kapps_store"
 

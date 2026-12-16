@@ -3,7 +3,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const raw = 'https://raw.githubusercontent.com/u0f/koreader-apps/main';
+const raw = 'https://raw.githubusercontent.com/kindle-kapps/koreader-apps/main';
 const target = join(dirname(fileURLToPath(import.meta.url)), '../src-tauri/resources/kapps.koplugin');
 
 async function get(url) {
