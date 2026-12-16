@@ -33,3 +33,17 @@ Run `node scripts/sync-store.mjs` to download the latest `kapps.koplugin` launch
 3. Add the dictionary to the translation check in [scripts/check-i18n.mjs](scripts/check-i18n.mjs). Preserve placeholders like `{name}` and translate the explicit plural keys. Add any new Rust error codes to every dictionary.
 
 Write commit messages in English.
+
+## Publish a release
+
+Push one new stable tag in the form `vX.Y.Z` from the reviewed commit on `main`. For example, replace `vX.Y.Z` with the next unused version in the following commands.
+
+```sh
+git fetch origin main --tags
+git tag -a vX.Y.Z origin/main -m "Kindle Manager vX.Y.Z"
+git push origin refs/tags/vX.Y.Z
+```
+
+[CI](.github/workflows/ci.yml) applies the tag version to the Tauri build on both platforms. It checks the Windows executable, opens both Linux packages under X11 and assembles the three downloads with `SHA256SUMS.txt`. Pull requests and pushes to `main` produce a `release-packages` artifact for inspection without publishing.
+
+Only a new version tag publishes. The job verifies the uploaded draft against the local hashes before making it public. Existing releases are never replaced. If an upload fails, inspect the draft and remove only the incomplete draft before rerunning the failed job on the original tag. Download all three files and run `sha256sum -c SHA256SUMS.txt` in the same folder to verify them.
