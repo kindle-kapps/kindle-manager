@@ -6,7 +6,7 @@ on:
     branches: [main]
 
 jobs:
-  test:
+  platform:
     strategy:
       fail-fast: false
       matrix:
@@ -82,3 +82,20 @@ jobs:
               exit 1
             ' bash "$app"
           done
+      - name: Build portable Windows release
+        if: runner.os == 'Windows' && github.event_name == 'push'
+        run: npx tauri build --no-bundle -- --locked
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Windows' && github.event_name == 'push'
+        with:
+          name: kindle-manager-windows
+          if-no-files-found: error
+          path: src-tauri/target/release/kindle-manager.exe
+
+  # Keep the protected branch's required check stable across matrix changes.
+  test:
+    needs: platform
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - run: test "${{ needs.platform.result }}" = success
