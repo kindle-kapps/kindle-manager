@@ -40,7 +40,11 @@ Para explorar la aplicación sin conectar el lector, elige **Simulador** en la b
 3. Para usar la wifi, pulsa **Instalar clave por USB**. La aplicación usa o crea la clave `~/.ssh/kindle_ed25519` y copia solo la parte pública al Kindle.
 4. Expulsa el Kindle, desconecta el cable y abre KOReader. Activa **Ajustes → Red → SSH server**. Conecta ambos dispositivos a la misma red wifi y pulsa **Probar conexión**.
 
-La aplicación recuerda la IP y comprueba la identidad SSH del Kindle en conexiones posteriores. Si la identidad cambia después de reinstalar KOReader, vuelve a vincularlo por USB. Elige **English** o **Español** en la barra lateral.
+Si la aplicación no encuentra el Kindle, abre **Introducir IP si falla la búsqueda automática** en el **Asistente de conexión**, escribe la IP del Kindle y vuelve a pulsar **Probar conexión**.
+
+La aplicación recuerda la IP y comprueba la identidad SSH del Kindle en conexiones posteriores. Si esperas un cambio de identidad tras reinstalar KOReader, vuelve a conectar el Kindle por USB. Marca **Volver a vincular si cambió la identidad SSH del Kindle** antes de pulsar **Instalar clave por USB**.
+
+Elige **English** o **Español** en la barra lateral.
 
 Puedes descargar el lanzador, las 27 aplicaciones o los scripts independientes de PC desde [KApps 2.2.0](https://github.com/kindle-kapps/koreader-apps/releases/tag/v2.2.0).
 
