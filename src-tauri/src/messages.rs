@@ -35,6 +35,7 @@ error_codes! {
     KeygenMissing => "keygen_missing",
     CurlMissing => "curl_missing",
     MountFailed => "mount_failed",
+    RemoteBatchFailed => "remote_batch_failed",
     RemoteUnavailable => "remote_unavailable",
     LinuxReaderMissing => "linux_reader_missing",
     InvalidKeyFolder => "invalid_key_folder",

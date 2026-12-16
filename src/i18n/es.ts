@@ -473,6 +473,7 @@ export const es: typeof en = {
   error_keygen_missing: "Instala openssh-client (Fedora: openssh-clients, Arch: openssh).",
   error_curl_missing: "Instala curl.",
   error_mount_failed: "Monta el Kindle en el gestor de archivos o revisa los permisos de udisks2.",
+  error_remote_batch_failed: "Confirmados [{done}]. Sin confirmar [{pending}]. Revisa wtype (Wayland) o xdotool (X11) y los permisos. Reinicia K-Remote y repite solo las acciones que falten.",
   error_remote_unavailable: "Instala wtype (Wayland) o xdotool (X11) y comprueba los permisos del teclado virtual.",
   error_linux_reader_missing: "Instala unrar, unrar-free, 7zip con soporte RAR o bsdtar.",
   mountUsb: "Montar Kindle",
