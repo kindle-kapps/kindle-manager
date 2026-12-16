@@ -84,11 +84,15 @@ function AppContent({ preferences, ready, change, preferencesError }: {
   const [editing, setEditing] = useState(false);
   const [setup, setSetup] = useState(false);
   const busy = useRef(false);
+  const queued = useRef(false);
   const mode = useRef<Mode>(preferences.mode);
   const started = useRef(false);
 
   const update = useCallback(async (target: Mode, scan = false, address?: string) => {
-    if (busy.current && !scan && target === mode.current) return false;
+    if (busy.current && !scan && target === mode.current) {
+      queued.current = true;
+      return false;
+    }
     if (!scan) busy.current = true;
     if (scan) { setScanning(true); setError(undefined); }
     try {
@@ -103,13 +107,23 @@ function AppContent({ preferences, ready, change, preferencesError }: {
         }).catch(() => undefined);
       }
       return false;
-    } finally { if (scan) setScanning(false); else busy.current = false; }
+    } finally {
+      if (scan) setScanning(false);
+      else if (target === mode.current) {
+        busy.current = false;
+        if (queued.current) {
+          queued.current = false;
+          void update(target);
+        }
+      }
+    }
   }, []);
   const refreshStatus = useCallback(() => { void update(mode.current); }, [update]);
 
   useEffect(() => {
     if (!ready) return;
     mode.current = preferences.mode;
+    queued.current = false;
     setStatus(disconnected);
     if (!started.current && preferences.mode === 'device') {
       started.current = true;

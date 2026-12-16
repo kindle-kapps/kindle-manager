@@ -872,6 +872,29 @@ impl Model {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn key_installation() -> Result<()> {
+        use std::os::unix::fs::PermissionsExt;
+        assert!(key_path()?.ends_with(".ssh/kindle_ed25519"));
+        assert!(required_command("km-no-such-command", Code::KeygenMissing).is_err());
+        let home = tempfile::tempdir()?;
+        let root = tempfile::tempdir()?;
+        let device = crate::device::Local {
+            root: root.path().to_owned(),
+        };
+        let folder = home.path().join(".ssh");
+        let key = folder.join("kindle_ed25519");
+        crate::device::install_key(&device, &key)?;
+        crate::device::install_key(&device, &key)?;
+        assert_eq!(folder.metadata()?.permissions().mode() & 0o777, 0o700);
+        assert_eq!(key.metadata()?.permissions().mode() & 0o777, 0o600);
+        let auth = fs::read_to_string(root.path().join("koreader/settings/SSH/authorized_keys"))?;
+        assert_eq!(auth.lines().count(), 1);
+        assert!(auth.starts_with("ssh-ed25519 "));
+        Ok(())
+    }
+
     #[test]
     fn model_codes() {
         let kt3 = Model::from_serial("G000K9DEMO000000").unwrap();

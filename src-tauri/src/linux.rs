@@ -193,15 +193,26 @@ fn usage(first: &str, second: &str, mem: &str, uptime: &str) -> Option<(u64, u64
 }
 pub fn metrics() -> Result<serde_json::Value> {
     let error = || fail(Code::DeviceOperationFailed);
-    let first = fs::read_to_string("/proc/stat")?;
-    std::thread::sleep(std::time::Duration::from_millis(250));
-    let (cpu, ram, uptime) = usage(
-        &first,
-        &fs::read_to_string("/proc/stat")?,
-        &fs::read_to_string("/proc/meminfo")?,
-        &fs::read_to_string("/proc/uptime")?,
-    )
-    .ok_or_else(error)?;
+    let mut first = fs::read_to_string("/proc/stat")?;
+    let mut attempts = 0;
+    let (cpu, ram, uptime) = loop {
+        attempts += 1;
+        std::thread::sleep(std::time::Duration::from_millis(250));
+        let second = fs::read_to_string("/proc/stat")?;
+        if let Some(sample) = usage(
+            &first,
+            &second,
+            &fs::read_to_string("/proc/meminfo")?,
+            &fs::read_to_string("/proc/uptime")?,
+        ) {
+            break sample;
+        }
+        // iowait can decrease across samples. Use the newer baseline.
+        if attempts >= 3 {
+            return Err(error());
+        }
+        first = second;
+    };
     let (size, free) = space("/".as_ref()).ok_or_else(error)?;
     let disk = 100u128 * (size - free) as u128 / size.max(1) as u128;
     let processes = fs::read_dir("/proc")?
@@ -266,25 +277,6 @@ pub fn press(keys: &[u8]) -> Result<()> {
 mod tests {
     use super::*;
     #[test]
-    fn key_installation() -> Result<()> {
-        let home = tempfile::tempdir()?;
-        let root = tempfile::tempdir()?;
-        let device = crate::device::Local {
-            root: root.path().to_owned(),
-        };
-        let folder = home.path().join(".ssh");
-        let key = folder.join("kindle_ed25519");
-        crate::device::install_key(&device, &key)?;
-        crate::device::install_key(&device, &key)?;
-        assert_eq!(folder.metadata()?.permissions().mode() & 0o777, 0o700);
-        assert_eq!(key.metadata()?.permissions().mode() & 0o777, 0o600);
-        let auth = fs::read_to_string(root.path().join("koreader/settings/SSH/authorized_keys"))?;
-        assert_eq!(auth.lines().count(), 1);
-        assert!(auth.starts_with("ssh-ed25519 "));
-        Ok(())
-    }
-
-    #[test]
     #[ignore = "requires an isolated X11 display"]
     fn virtual_display() {
         assert!(press(&[116]).is_ok());
@@ -325,6 +317,12 @@ mod tests {
             .map(str::trim)
             .collect::<Vec<_>>();
         assert_eq!(usage(s[0], s[1], s[2], s[3]), Some((25, 60, 2)));
+        let lower = "cpu 120 0 0 101 18 0 0 0";
+        assert!(usage("cpu 100 0 0 100 20 0 0 0", lower, s[2], s[3]).is_none());
+        assert_eq!(
+            usage(lower, "cpu 130 0 0 111 18 0 0 0", s[2], s[3]),
+            Some((50, 60, 2))
+        );
         assert!(usage("", s[1], s[2], s[3]).is_none());
     }
 }
