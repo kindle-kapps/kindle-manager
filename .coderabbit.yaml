@@ -1,5 +1,5 @@
 # yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
-language: es-ES
+language: en-US
 
 reviews:
   profile: chill            # "assertive" = more nitpicks; chill is friendlier for new contributors
