@@ -7,9 +7,17 @@ on:
 
 jobs:
   test:
-    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-22.04]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf build-essential dosfstools libfuse2
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -24,3 +32,26 @@ jobs:
       - name: Rust tests
         run: cargo test --locked
         working-directory: src-tauri
+      - name: Detect a mounted FAT32 volume
+        if: runner.os == 'Linux'
+        working-directory: src-tauri
+        run: |
+          truncate -s 128M "$RUNNER_TEMP/kindle.img"
+          sudo mkfs.vfat -F 32 -n Kindle "$RUNNER_TEMP/kindle.img"
+          sudo mkdir /mnt/Kindle
+          sudo mount -o loop "$RUNNER_TEMP/kindle.img" /mnt/Kindle
+          trap 'sudo umount /mnt/Kindle' EXIT
+          sudo udevadm settle
+          cargo test --locked linux::tests::mounted_volume -- --ignored
+      - if: runner.os == 'Linux'
+        run: npx tauri build -- --locked
+        env:
+          NO_STRIP: "true"
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Linux'
+        with:
+          name: kindle-manager-linux
+          if-no-files-found: error
+          path: |
+            src-tauri/target/release/bundle/deb/*.deb
+            src-tauri/target/release/bundle/appimage/*.AppImage
