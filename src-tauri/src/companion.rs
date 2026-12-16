@@ -284,7 +284,7 @@ mod tests {
     #[test]
     #[ignore = "requires a paired PC and Kindle with no active remote session"]
     fn paired_reader() -> Result<()> {
-        let profile = std::path::PathBuf::from(std::env::var_os("KM_DATA_DIR").ok_or_else(invalid)?)
+        let profile = dirs::data_local_dir().ok_or_else(invalid)?
             .join("es.kindlemanager.desktop");
         let folder = tempfile::tempdir()?;
         let app = App::new(folder.path().join("test"))?;

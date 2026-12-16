@@ -53,28 +53,58 @@ fn volumes(data: &[u8]) -> Vec<Block> {
                 .bytes()
                 .all(|c| c.is_ascii_alphanumeric() || c == b'-')
         {
-            b.serial = b.serial.and_then(|s| {
-                s.trim()
-                    .get(..16)
-                    .filter(|v| {
-                        v.bytes()
-                            .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit())
-                    })
-                    .map(String::from)
-            });
+            b.serial = b.serial.as_deref().and_then(valid_serial);
             result.push(b);
         }
     }
     result
 }
+// Inspect the USB ancestor of the partition, not a different device on the bus.
+fn kindle_device(block: &mut Block) -> bool {
+    if block.name.starts_with("loop") {
+        return cfg!(test);
+    }
+    let Ok(node) = PathBuf::from("/sys/class/block")
+        .join(&block.name)
+        .canonicalize()
+    else {
+        return false;
+    };
+    for parent in node.ancestors() {
+        let read = |key| fs::read_to_string(parent.join(key)).unwrap_or_default();
+        let vendor = read("idVendor");
+        if vendor.is_empty() {
+            continue;
+        }
+        if vendor.trim() != "1949" || read("idProduct").trim() != "0004" {
+            return false;
+        }
+        if block.serial.is_none() {
+            block.serial = valid_serial(&read("serial"));
+        }
+        return true;
+    }
+    false
+}
+
+fn valid_serial(value: &str) -> Option<String> {
+    let prefix = value.trim().get(..16)?;
+    prefix
+        .bytes()
+        .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit())
+        .then(|| prefix.to_owned())
+}
+
 fn scan() -> Vec<Block> {
-    Command::new("lsblk")
+    let mut devices = Command::new("lsblk")
         .args(["-J", "-b", "-o", "NAME,LABEL,FSTYPE,MOUNTPOINT,SIZE,SERIAL"])
         .output()
         .ok()
         .filter(|o| o.status.success())
         .map(|o| volumes(&o.stdout))
-        .unwrap_or_default()
+        .unwrap_or_default();
+    devices.retain_mut(kindle_device);
+    devices
 }
 fn space(path: &std::path::Path) -> Option<(u64, u64)> {
     use std::{ffi::CString, mem::MaybeUninit, os::unix::ffi::OsStrExt};
@@ -235,6 +265,32 @@ pub fn press(keys: &[u8]) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn key_installation() -> Result<()> {
+        let home = tempfile::tempdir()?;
+        let root = tempfile::tempdir()?;
+        let device = crate::device::Local {
+            root: root.path().to_owned(),
+        };
+        let folder = home.path().join(".ssh");
+        let key = folder.join("kindle_ed25519");
+        crate::device::install_key(&device, &key)?;
+        crate::device::install_key(&device, &key)?;
+        assert_eq!(folder.metadata()?.permissions().mode() & 0o777, 0o700);
+        assert_eq!(key.metadata()?.permissions().mode() & 0o777, 0o600);
+        let auth = fs::read_to_string(root.path().join("koreader/settings/SSH/authorized_keys"))?;
+        assert_eq!(auth.lines().count(), 1);
+        assert!(auth.starts_with("ssh-ed25519 "));
+        Ok(())
+    }
+
+    #[test]
+    #[ignore = "requires an isolated X11 display"]
+    fn virtual_display() {
+        assert!(press(&[116]).is_ok());
+        assert!(press(&[0]).is_err());
+    }
+
     #[test]
     fn live_metrics() {
         let sample = metrics().unwrap();

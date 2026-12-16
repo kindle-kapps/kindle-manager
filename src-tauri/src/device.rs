@@ -337,20 +337,22 @@ pub fn find_usb() -> Option<Usb> {
 }
 
 pub fn key_path() -> Result<PathBuf> {
-    Ok(std::env::home_dir().ok_or_else(|| fail(Code::HomeMissing))?
-    .join(".ssh")
-    .join(KEY))
+    Ok(std::env::home_dir()
+        .ok_or_else(|| fail(Code::HomeMissing))?
+        .join(".ssh")
+        .join(KEY))
 }
 
 pub fn install_key(device: &dyn DeviceTransport, key: &Path) -> Result<()> {
-    fs::create_dir_all(
-        key.parent()
-            .ok_or_else(|| fail(Code::InvalidKeyFolder))?,
-    )?;
+    let folder = key.parent().ok_or_else(|| fail(Code::InvalidKeyFolder))?;
+    fs::create_dir_all(folder)?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(key.parent().ok_or_else(|| fail(Code::InvalidKeyFolder))?, fs::Permissions::from_mode(0o700))?;
+        if key.is_symlink() || folder.is_symlink() {
+            return Err(fail(Code::InvalidKeyFolder));
+        }
+        fs::set_permissions(folder, fs::Permissions::from_mode(0o700))?;
         if key.is_file() {
             fs::set_permissions(key, fs::Permissions::from_mode(0o600))?;
         }
