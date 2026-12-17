@@ -4,6 +4,10 @@ on:
   pull_request:
   push:
     branches: [main]
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+
+permissions:
+  contents: read
 
 jobs:
   platform:
@@ -22,6 +26,19 @@ jobs:
         with:
           node-version: 22
           cache: npm
+      - name: Set the desktop version for this build
+        shell: bash
+        run: |
+          node <<'JS'
+          const fs = require('node:fs');
+          const file = 'src-tauri/tauri.conf.json';
+          const config = JSON.parse(fs.readFileSync(file, 'utf8'));
+          if (process.env.GITHUB_REF_TYPE === 'tag') {
+            config.version = process.env.GITHUB_REF_NAME.slice(1);
+            fs.writeFileSync(file, JSON.stringify(config, null, 2));
+          }
+          fs.appendFileSync(process.env.GITHUB_ENV, 'BUILD_VERSION=' + config.version + '\n');
+          JS
       - run: npm ci
       - name: Frontend build (i18n, TypeScript, Vite)
         run: npm run build
@@ -48,7 +65,7 @@ jobs:
         run: npx tauri build -- --locked
         env:
           NO_STRIP: "true"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: runner.os == 'Linux'
         with:
           name: kindle-manager-linux
@@ -82,11 +99,17 @@ jobs:
               exit 1
             ' bash "$app"
           done
-      - name: Build portable Windows release
-        if: runner.os == 'Windows' && github.event_name == 'push'
-        run: npx tauri build --no-bundle -- --locked
-      - uses: actions/upload-artifact@v4
-        if: runner.os == 'Windows' && github.event_name == 'push'
+      - name: Build and verify portable Windows release
+        if: runner.os == 'Windows'
+        run: |
+          npx tauri build --no-bundle -- --locked
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $exe = Get-Item src-tauri/target/release/kindle-manager.exe
+          if ($exe.VersionInfo.ProductVersion -ne $env:BUILD_VERSION) {
+            throw "Unexpected Windows product version: $($exe.VersionInfo.ProductVersion)"
+          }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: runner.os == 'Windows'
         with:
           name: kindle-manager-windows
           if-no-files-found: error
@@ -99,3 +122,68 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - run: test "${{ needs.platform.result }}" = success
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          pattern: kindle-manager-*
+          merge-multiple: true
+          path: packages
+      - name: Assemble the three downloads and check SHA-256
+        run: |
+          set -euo pipefail
+          version=$(dpkg-deb -f packages/deb/*.deb Version)
+          test "$(dpkg-deb -f packages/deb/*.deb Architecture)" = amd64
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            test "v$version" = "$GITHUB_REF_NAME"
+          fi
+          mkdir release
+          prefix="Kindle-Manager-$version"
+          cp packages/kindle-manager.exe "release/$prefix.exe"
+          cp packages/deb/*.deb "release/$prefix-amd64.deb"
+          cp packages/appimage/*.AppImage "release/$prefix-x86_64.AppImage"
+          cd release
+          for file in *; do test -s "$file"; done
+          sha256sum *.exe *.deb *.AppImage > SHA256SUMS.txt
+          sha256sum --check --strict SHA256SUMS.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: release-packages
+          path: release/
+          if-no-files-found: error
+          overwrite: true
+          compression-level: 0
+
+  publish:
+    needs: test
+    if: github.event_name == 'push' && github.ref_type == 'tag' && github.event.created && !github.event.deleted
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency: release-${{ github.ref }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: release-packages
+          path: release
+      - name: Verify the tag and publish the checked packages
+        working-directory: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          tag="$GITHUB_REF_NAME"
+          version="${tag#v}"
+          files=("Kindle-Manager-$version.exe" "Kindle-Manager-$version-amd64.deb" "Kindle-Manager-$version-x86_64.AppImage")
+          sha256sum "${files[@]}" | diff - SHA256SUMS.txt
+          test "$(gh api "repos/$GH_REPO/commits/refs/tags/$tag" --jq .sha)" = "$GITHUB_SHA"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "::error::Release $tag already exists. Inspect it before retrying."
+            exit 1
+          fi
+          files+=(SHA256SUMS.txt)
+          gh release create "$tag" --verify-tag --draft --generate-notes \
+            --title "Kindle Manager $version" "${files[@]}"
+          gh release view "$tag" --json assets --jq '.assets[] | [.name, .digest] | @tsv' | sort > ../uploaded
+          sha256sum "${files[@]}" | awk '{print $2 "\tsha256:" $1}' | sort | diff - ../uploaded
+          test "$(gh api "repos/$GH_REPO/commits/refs/tags/$tag" --jq .sha)" = "$GITHUB_SHA"
+          gh release edit "$tag" --draft=false
